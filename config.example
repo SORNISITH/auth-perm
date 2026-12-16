@@ -1,0 +1,43 @@
+package main
+
+import (
+	"context"
+	"net/http"
+
+	authapi "github.com/SORNISITH/auth-api"
+	"github.com/SORNISITH/auth-api/database/sqlstore"
+	"github.com/SORNISITH/auth-perm"
+	dbconnector "github.com/SORNISITH/db-connector"
+	"github.com/gin-gonic/gin"
+)
+
+func configurePermissions(ctx context.Context, router *gin.Engine, db *dbconnector.Connector, store *sqlstore.Store, auth *authapi.Module) (*authperm.Module, error) {
+	perms := authperm.New(authperm.Config{
+		Router:      router,
+		Auth:        auth,
+		DB:          db.DB,
+		Dialect:     authperm.Dialect(db.Dialect),
+		Users:       authperm.NewAuthStoreDirectory(store),
+		VerifyUsers: true,
+		Prefix:      "/api/perm",
+	})
+	if err := perms.InitContext(ctx); err != nil {
+		return nil, err
+	}
+
+	// Seed roles and permissions in the database.
+	_ = perms.AddRole(ctx, "admin", "Full system access")
+	_ = perms.Grant(ctx, "admin", "*", "*")
+	_ = perms.AddRole(ctx, "editor", "Read and write docs")
+	_ = perms.Grant(ctx, "editor", "docs", "read")
+	_ = perms.Grant(ctx, "editor", "docs", "write")
+
+	// Protect routes based on permission.
+	router.GET("/api/docs/items", perms.RequireAccess("docs"), func(c *gin.Context) {
+		c.JSON(http.StatusOK, gin.H{"access": "read"})
+	})
+	router.POST("/api/docs/items", perms.RequireAccess("docs"), func(c *gin.Context) {
+		c.JSON(http.StatusCreated, gin.H{"access": "write"})
+	})
+	return perms, nil
+}

@@ -1,0 +1,7 @@
+[
+  {"method":"GET","path":"/api/perm/me","label":"My permissions","description":"Returns current auth-api user, roles, and effective permissions.","expect_status":401,"expect_body":"\"authenticated\":false"},
+  {"method":"GET","path":"/api/perm/roles","label":"List roles","description":"Lists RBAC roles and permissions (requires perm:read).","expect_status":401,"expect_body":"\"authenticated\":false"},
+  {"method":"GET","path":"/api/perm/users","label":"List users and roles","description":"Lists auth_users with assigned roles (requires perm:read).","expect_status":401,"expect_body":"\"authenticated\":false"},
+  {"method":"GET","path":"/api/docs/items","label":"Read docs (protected)","description":"Protected route requiring docs read permission.","expect_status":401,"expect_body":"\"authenticated\":false"},
+  {"method":"POST","path":"/api/docs/items","label":"Write docs (protected)","description":"Protected route requiring docs write permission.","expect_status":401,"expect_body":"\"authenticated\":false"}
+]
