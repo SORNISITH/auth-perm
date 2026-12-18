@@ -200,3 +200,39 @@ func (m *Module) rejectForbidden(c *gin.Context, obj, act string) {
 	}
 	c.AbortWithStatusJSON(http.StatusForbidden, payload)
 }
+
+// KeepAdmins:
+//
+//	router.Use(perms.KeepAdmins()) // before routes; Config.Admins always hold Config.AdminRole
+func (m *Module) KeepAdmins() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if m.config.Auth == nil || len(m.config.Admins) == 0 || m.enforcer == nil {
+			c.Next()
+			return
+		}
+		user, ok := m.config.Auth.CurrentUser(c)
+		email := strings.TrimSpace(user.Email)
+		if !ok || user.ID == "" || !containsFold(m.config.Admins, email) {
+			c.Next()
+			return
+		}
+		has, err := m.enforcer.HasRoleForUser(user.ID, m.config.AdminRole)
+		if err == nil && !has {
+			err = m.AssignRole(c.Request.Context(), user.ID, m.config.AdminRole)
+		}
+		if err != nil {
+			c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": "could not load admin permissions"})
+			return
+		}
+		c.Next()
+	}
+}
+
+func containsFold(list []string, value string) bool {
+	for _, item := range list {
+		if strings.EqualFold(strings.TrimSpace(item), value) {
+			return true
+		}
+	}
+	return false
+}

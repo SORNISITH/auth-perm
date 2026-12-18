@@ -13,43 +13,33 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// Config configures the Casbin permission engine, database store, auth integration, and Gin routes.
 type Config struct {
-	// Router is optional. When provided and DisableRoutes is false, management
-	// endpoints are mounted under Prefix (default "/api/perm").
-	Router gin.IRouter
-	// Auth resolves the current authenticated user for protected routes and /me.
-	Auth authapi.Authenticator
-	// DB is an existing shared *sql.DB connection (e.g. from db-connector).
-	DB *sql.DB
-	// Dialect selects sqlite (default), postgres, or mysql.
-	Dialect Dialect
-	// DSN is used to open SQLite when DB is nil (defaults to "auth.db").
-	DSN        string
-	DriverName string
-	// RulesTable and RolesTable customize SQL table names (defaults: perm_rules, perm_roles).
-	RulesTable string
-	RolesTable string
-	// UsersTable is auth-api's users table name (default: auth_users).
-	UsersTable string
-	// Users overrides the UserDirectory used to look up and list auth-api users.
-	// When nil and DB is available, SQLUserDirectory reading UsersTable is used.
-	Users UserDirectory
-	// VerifyUsers requires user IDs passed to AssignRole to exist in Users.
-	VerifyUsers     bool
+	Router          gin.IRouter           // set -> mounts Prefix routes
+	Auth            authapi.Authenticator // auth-api module
+	DB              *sql.DB               // shared connection
+	Dialect         Dialect               // "sqlite" (default) | "postgres" | "mysql"
+	DSN             string                // "auth.db" when DB is nil
+	DriverName      string
+	RulesTable      string        // "perm_rules"
+	RolesTable      string        // "perm_roles"
+	UsersTable      string        // "auth_users"
+	Users           UserDirectory // default SQL UsersTable
+	VerifyUsers     bool          // AssignRole checks user exists
 	SkipAutoMigrate bool
-	// Prefix sets the route prefix for built-in HTTP endpoints (default "/api/perm").
-	Prefix string
-	// DisableRoutes prevents mounting built-in HTTP endpoints on Router.
-	DisableRoutes bool
-	// ModelText overrides Casbin DefaultModelText when non-empty.
-	ModelText string
-	// OnUnauthorized and OnForbidden customize middleware error responses.
-	OnUnauthorized gin.HandlerFunc
-	OnForbidden    gin.HandlerFunc
+	Prefix          string // "/api/perm"
+	DisableRoutes   bool
+	ModelText       string          // DefaultModelText
+	OnUnauthorized  gin.HandlerFunc // JSON 401
+	OnForbidden     gin.HandlerFunc // JSON 403
+
+	// Roles: []authperm.Role{{Name: "viewer", Permissions: []authperm.Permission{{Object: "docs", Action: "read"}}}}
+	Roles []Role
+	// Admins: []string{"root@example.com"}  -> gets AdminRole on Init and via KeepAdmins()
+	Admins []string
+	// AdminRole: "admin" (default)
+	AdminRole string
 }
 
-// Module manages Casbin RBAC policies, SQL persistence, user roles, and route protection.
 type Module struct {
 	config   Config
 	store    *SQLStore
@@ -57,21 +47,17 @@ type Module struct {
 	enforcer *casbin.SyncedEnforcer
 }
 
-// Engine is an alias for Module.
+// Deprecated: use Module.
 type Engine = Module
 
-// New creates an auth-perm engine from Config. Call Init() before using it.
 func New(config Config) *Module {
 	return &Module{config: config}
 }
 
-// Init initializes the SQL store, auto-migrates tables, loads Casbin policies,
-// connects to the auth user directory, and optionally registers HTTP routes.
 func (m *Module) Init() error {
 	return m.InitContext(context.Background())
 }
 
-// InitContext initializes the auth-perm engine with the given context.
 func (m *Module) InitContext(ctx context.Context) error {
 	c := &m.config
 	dialect, err := ParseDialect(string(c.Dialect))
@@ -165,8 +151,42 @@ func (m *Module) InitContext(ctx context.Context) error {
 	m.users = users
 	m.enforcer = enforcer
 
+	if strings.TrimSpace(c.AdminRole) == "" {
+		c.AdminRole = "admin"
+	}
+	if err := m.Seed(ctx, c.Roles...); err != nil {
+		return err
+	}
+	for _, email := range c.Admins {
+		if err := m.AssignRoleByEmail(ctx, email, c.AdminRole); err != nil && !errors.Is(err, ErrUserNotFound) {
+			return fmt.Errorf("perm: assign %s to %q: %w", c.AdminRole, email, err)
+		}
+	}
+
 	if c.Router != nil && !c.DisableRoutes {
 		m.RegisterRoutes(c.Router)
+	}
+	return nil
+}
+
+// Seed:
+//
+//	perms.Seed(ctx, authperm.Role{Name: "editor", Permissions: []authperm.Permission{{Object: "docs", Action: "write"}}})
+func (m *Module) Seed(ctx context.Context, roles ...Role) error {
+	for _, role := range roles {
+		if err := m.AddRole(ctx, role.Name, role.Description); err != nil {
+			return fmt.Errorf("perm: seed role %q: %w", role.Name, err)
+		}
+		for _, p := range role.Permissions {
+			if err := m.Grant(ctx, role.Name, p.Object, p.Action); err != nil {
+				return fmt.Errorf("perm: grant %s:%s to %q: %w", p.Object, p.Action, role.Name, err)
+			}
+		}
+		for _, parent := range role.Inherits {
+			if _, err := m.enforcer.AddGroupingPolicy(normalizeName(role.Name), normalizeName(parent)); err != nil {
+				return fmt.Errorf("perm: %q inherits %q: %w", role.Name, parent, err)
+			}
+		}
 	}
 	return nil
 }
@@ -251,6 +271,17 @@ func (m *Module) ListRoles(ctx context.Context) ([]Role, error) {
 		}
 		role.Permissions = append(role.Permissions, Permission{Object: obj, Action: act})
 		byName[sub] = role
+	}
+	if groups, err := m.enforcer.GetGroupingPolicy(); err == nil {
+		for _, g := range groups {
+			if len(g) < 2 {
+				continue
+			}
+			if role, ok := byName[g[0]]; ok {
+				role.Inherits = append(role.Inherits, g[1])
+				byName[g[0]] = role
+			}
+		}
 	}
 
 	roles := make([]Role, 0, len(order))
@@ -353,11 +384,29 @@ func (m *Module) UserRoles(_ context.Context, userID string) ([]string, error) {
 }
 
 // RoleUsers returns the subjects/user IDs assigned to role.
-func (m *Module) RoleUsers(_ context.Context, role string) ([]string, error) {
+func (m *Module) RoleUsers(ctx context.Context, role string) ([]string, error) {
 	if err := m.ensureReady(); err != nil {
 		return nil, err
 	}
-	return m.enforcer.GetUsersForRole(normalizeName(role))
+	members, err := m.enforcer.GetUsersForRole(normalizeName(role))
+	if err != nil {
+		return nil, err
+	}
+	records, err := m.store.ListRoleRecords(ctx)
+	if err != nil {
+		return nil, err
+	}
+	isRole := make(map[string]bool, len(records))
+	for _, r := range records {
+		isRole[r.Name] = true
+	}
+	users := members[:0]
+	for _, id := range members {
+		if !isRole[id] {
+			users = append(users, id)
+		}
+	}
+	return users, nil
 }
 
 // RolePermissions returns direct permissions granted to a role.

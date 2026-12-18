@@ -1,5 +1,13 @@
-// Package authperm provides Casbin-based RBAC permissions, database persistence,
-// auth-api user integration, and Gin route-protection middleware.
+// Package authperm:
+//
+//	perms := authperm.New(authperm.Config{Router: r, Auth: auth, DB: db, Dialect: dialect,
+//		Roles: authperm.StandardRoles("docs"), Admins: []string{"root@x.com"}})
+//	r.Use(perms.KeepAdmins())
+//	err := perms.Init()
+//	r.GET("/api/docs", perms.RequireAccess("docs"), h)
+//
+// Routes: /api/perm/me /check /roles /policies /users /users/:id/roles
+// Custom: Config{Roles, Prefix, ModelText, Users, OnUnauthorized, OnForbidden}
 package authperm
 
 import (
@@ -54,6 +62,8 @@ type Role struct {
 	Name        string       `json:"name"`
 	Description string       `json:"description,omitempty"`
 	Permissions []Permission `json:"permissions,omitempty"`
+	// Inherits: []string{"viewer"} -> gets all viewer permissions
+	Inherits []string `json:"inherits,omitempty"`
 }
 
 // User represents the non-sensitive user identity resolved from auth-api or its users table.
