@@ -11,6 +11,7 @@ type createRoleRequest struct {
 	Name        string       `json:"name"`
 	Description string       `json:"description"`
 	Permissions []Permission `json:"permissions"`
+	Inherits    []string     `json:"inherits"`
 }
 
 type policyRequest struct {
@@ -36,20 +37,30 @@ func (m *Module) RegisterRoutes(router gin.IRouter) {
 	}
 	group := router.Group(m.config.Prefix)
 
+	if !m.config.DisableUI {
+		group.GET("/ui", m.UIHandler())
+		group.GET("/ui/:file", m.serveUIFile)
+	}
 	group.GET("/me", m.handleMe)
 	group.POST("/check", m.handleCheck)
 
-	group.GET("/roles", m.Require("perm", "read"), m.handleListRoles)
-	group.POST("/roles", m.Require("perm", "write"), m.handleCreateRole)
-	group.DELETE("/roles/:role", m.Require("perm", "write"), m.handleDeleteRole)
+	group.GET("/roles", m.Require("perm", ActManage), m.handleListRoles)
+	group.POST("/roles", m.Require("perm", ActManage), m.handleCreateRole)
+	group.DELETE("/roles/:role", m.Require("perm", ActManage), m.handleDeleteRole)
 
-	group.POST("/policies", m.Require("perm", "write"), m.handleGrantPolicy)
-	group.DELETE("/policies", m.Require("perm", "write"), m.handleRevokePolicy)
+	group.POST("/policies", m.Require("perm", ActManage), m.handleGrantPolicy)
+	group.DELETE("/policies", m.Require("perm", ActManage), m.handleRevokePolicy)
 
-	group.GET("/users", m.Require("perm", "read"), m.handleListUsers)
-	group.GET("/users/:id/roles", m.Require("perm", "read"), m.handleGetUserRoles)
-	group.POST("/users/:id/roles", m.Require("perm", "write"), m.handleAssignUserRole)
-	group.DELETE("/users/:id/roles/:role", m.Require("perm", "write"), m.handleUnassignUserRole)
+	group.GET("/users", m.Require("perm", ActManage), m.handleListUsers)
+	group.GET("/users/:id/roles", m.Require("perm", ActManage), m.handleGetUserRoles)
+	group.POST("/users/:id/roles", m.Require("perm", ActManage), m.handleAssignUserRole)
+	group.DELETE("/users/:id/roles/:role", m.Require("perm", ActManage), m.handleUnassignUserRole)
+	if m.config.UserAdmin != nil {
+		group.POST("/users", m.Require("perm", ActManage), m.handleCreateUser)
+		group.PATCH("/users/:id", m.Require("perm", ActManage), m.handleUpdateUser)
+		group.PUT("/users/:id/password", m.Require("perm", ActManage), m.handleSetPassword)
+		group.DELETE("/users/:id", m.Require("perm", ActManage), m.handleDeleteUser)
+	}
 }
 
 func (m *Module) handleMe(c *gin.Context) {
@@ -76,6 +87,13 @@ func (m *Module) handleMe(c *gin.Context) {
 		},
 		"roles":       roles,
 		"permissions": perms,
+		"root":        m.IsRoot(user.ID),
+		"manage":      m.allowed(user.ID, true, "perm", ActManage),
+		"builtin":     m.builtinRoles(),
+		"protected":   []string{m.config.RootRole, RoleAdmin},
+		"dynamic":     []string{m.config.OwnerRole, m.config.GuestRole},
+		"default":     m.config.DefaultRole,
+		"users_admin": m.config.UserAdmin != nil,
 	})
 }
 
@@ -96,8 +114,8 @@ func (m *Module) handleCheck(c *gin.Context) {
 	}
 	subject := user.ID
 	if req.Subject != "" && req.Subject != user.ID {
-		if !m.Can(user.ID, "perm", "read") {
-			m.rejectForbidden(c, "perm", "read")
+		if !m.Can(user.ID, "perm", ActManage) {
+			m.rejectForbidden(c, "perm", ActManage)
 			return
 		}
 		subject = req.Subject
@@ -130,7 +148,25 @@ func (m *Module) handleCreateRole(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid JSON body"})
 		return
 	}
-	if err := m.AddRole(c.Request.Context(), req.Name, req.Description); err != nil {
+	if actor := m.actorID(c); !m.IsRoot(actor) {
+		if m.builtinRole(req.Name) {
+			rootOnly(c, "built-in role")
+			return
+		}
+		for _, parent := range req.Inherits {
+			if m.outranks(actor, parent) {
+				rootOnly(c, "inherit "+parent)
+				return
+			}
+		}
+		for _, p := range req.Permissions {
+			if !m.grantable(actor, p.Object, p.Action) {
+				rootOnly(c, "grant "+p.Object+":"+p.Action)
+				return
+			}
+		}
+	}
+	if err := m.Seed(c.Request.Context(), Role{Name: req.Name, Description: req.Description, Permissions: req.Permissions, Inherits: req.Inherits}); err != nil {
 		status := http.StatusInternalServerError
 		if errors.Is(err, ErrRoleRequired) || errors.Is(err, ErrInvalidInput) {
 			status = http.StatusBadRequest
@@ -138,22 +174,25 @@ func (m *Module) handleCreateRole(c *gin.Context) {
 		c.JSON(status, gin.H{"error": err.Error()})
 		return
 	}
-	for _, p := range req.Permissions {
-		if err := m.Grant(c.Request.Context(), req.Name, p.Object, p.Action); err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-			return
-		}
-	}
 	perms, _ := m.RolePermissions(c.Request.Context(), req.Name)
 	c.JSON(http.StatusCreated, Role{
 		Name:        normalizeName(req.Name),
 		Description: req.Description,
 		Permissions: perms,
+		Inherits:    req.Inherits,
 	})
 }
 
 func (m *Module) handleDeleteRole(c *gin.Context) {
 	role := c.Param("role")
+	if normalizeName(role) == m.config.RootRole {
+		rootOnly(c, "root role is permanent")
+		return
+	}
+	if m.builtinRole(role) && !m.IsRoot(m.actorID(c)) {
+		rootOnly(c, "built-in role")
+		return
+	}
 	if err := m.DeleteRole(c.Request.Context(), role); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
@@ -165,6 +204,9 @@ func (m *Module) handleGrantPolicy(c *gin.Context) {
 	var req policyRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid JSON body"})
+		return
+	}
+	if !m.policyAllowed(c, req) {
 		return
 	}
 	if err := m.Grant(c.Request.Context(), req.Subject, req.Object, req.Action); err != nil {
@@ -182,6 +224,9 @@ func (m *Module) handleRevokePolicy(c *gin.Context) {
 	var req policyRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid JSON body"})
+		return
+	}
+	if !m.policyAllowed(c, req) {
 		return
 	}
 	if err := m.Revoke(c.Request.Context(), req.Subject, req.Object, req.Action); err != nil {
@@ -239,6 +284,9 @@ func (m *Module) handleAssignUserRole(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid JSON body"})
 		return
 	}
+	if !m.userRoleAllowed(c, userID, req.Role) || !m.roleExists(c, req.Role) {
+		return
+	}
 	if err := m.AssignRole(c.Request.Context(), userID, req.Role); err != nil {
 		status := http.StatusInternalServerError
 		switch {
@@ -257,10 +305,55 @@ func (m *Module) handleAssignUserRole(c *gin.Context) {
 func (m *Module) handleUnassignUserRole(c *gin.Context) {
 	userID := c.Param("id")
 	role := c.Param("role")
+	if !m.userRoleAllowed(c, userID, role) {
+		return
+	}
 	if err := m.UnassignRole(c.Request.Context(), userID, role); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
 	roles, _ := m.UserRoles(c.Request.Context(), userID)
 	c.JSON(http.StatusOK, gin.H{"user_id": userID, "roles": roles})
+}
+
+func (m *Module) policyAllowed(c *gin.Context, req policyRequest) bool {
+	actor := m.actorID(c)
+	if normalizeName(req.Subject) == m.config.RootRole && c.Request.Method == http.MethodDelete {
+		rootOnly(c, "root role is permanent")
+		return false
+	}
+	if m.IsRoot(actor) {
+		return true
+	}
+	switch {
+	case m.builtinRole(req.Subject):
+		rootOnly(c, "built-in role "+req.Subject)
+	case m.IsRoot(req.Subject):
+		rootOnly(c, "root user")
+	case !m.grantable(actor, req.Object, req.Action):
+		rootOnly(c, "grant "+req.Object+":"+req.Action)
+	default:
+		return true
+	}
+	return false
+}
+
+func (m *Module) userRoleAllowed(c *gin.Context, userID, role string) bool {
+	actor := m.actorID(c)
+	if c.Request.Method == http.MethodDelete && normalizeName(role) == m.config.RootRole && m.lastRoot(userID) {
+		rootOnly(c, "keep at least one root")
+		return false
+	}
+	if m.IsRoot(actor) {
+		return true
+	}
+	switch {
+	case m.outranks(actor, role):
+		rootOnly(c, "role "+role)
+	case m.IsRoot(userID):
+		rootOnly(c, "root user")
+	default:
+		return true
+	}
+	return false
 }

@@ -1,102 +1,74 @@
 package authperm
 
-// Actions (ActionForMethod: GET=read, POST/PUT/PATCH=write, DELETE=delete).
+import "strings"
+
 const (
-	ActRead   = "read"
-	ActWrite  = "write"
-	ActDelete = "delete"
+	ActView   = "view"   // GET HEAD OPTIONS
+	ActCreate = "create" // POST
+	ActEdit   = "edit"   // PUT PATCH
+	ActDelete = "delete" // DELETE
+	ActManage = "manage" // /api/perm/* (roles, policies, user roles)
 	ActAll    = "*"
 )
 
-// Objects used by StandardRoles. "perm" guards the built-in /api/perm routes.
 const (
-	ObjContent  = "content"
-	ObjMedia    = "media"
-	ObjComments = "comments"
-	ObjUsers    = "users"
-	ObjPerm     = "perm"
-	ObjSettings = "settings"
-	ObjReports  = "reports"
-	ObjAudit    = "audit"
-	ObjBilling  = "billing"
-)
-
-// Role names used by StandardRoles.
-const (
-	RoleSuperAdmin = "superadmin"
-	RoleAdmin      = "admin"
-	RoleManager    = "manager"
-	RoleEditor     = "editor"
-	RoleAuthor     = "author"
-	RoleModerator  = "moderator"
-	RoleSupport    = "support"
-	RoleBilling    = "billing"
-	RoleAuditor    = "auditor"
-	RoleViewer     = "viewer"
+	RoleRoot  = "root"
+	RoleAdmin = "admin"
+	RoleUser  = "user"
+	RoleGuest = "guest"
+	RoleOwner = "owner" // dynamic: applies only when user owns the resource, never assign
 )
 
 // StandardRoles:
 //
-//	perms := authperm.New(authperm.Config{Roles: authperm.StandardRoles("docs", "orders")}) // default resource: "content"
-//	router.GET("/api/docs", perms.RequireAccess("docs"), h)
+//	perms := authperm.New(authperm.Config{Roles: authperm.StandardRoles(), DefaultRole: authperm.RoleUser, GuestRole: authperm.RoleGuest})
 //
-// superadmin  *:*
-// admin       manager + perm,settings,billing:* audit:read
-// manager     editor + moderator + users:* reports:*
-// editor      author + resources:delete media:*
-// author      viewer + resources:write media:read,write
-// moderator   viewer + comments:* users:read reports:read
-// support     viewer + users:read,write reports:read
-// billing     viewer + billing:* reports:read
-// auditor     viewer + users,perm,settings,reports,audit:read
-// viewer      resources:read comments:read
+// root   *:*
+// admin  *:view,create,edit,delete  perm:manage
+// user   *:view,create              (edit/delete own via owner)
+// owner  *:view,edit,delete         (RequireOwner / CanOwn)
+// guest  *:view                     (not logged in, Config.GuestRole)
 //
 // Custom:
 //
-//	roles := append(authperm.StandardRoles("docs"), authperm.Role{Name: "intern", Inherits: []string{authperm.RoleViewer}})
-func StandardRoles(resources ...string) []Role {
-	if len(resources) == 0 {
-		resources = []string{ObjContent}
-	}
-	on := func(acts []string, objs ...string) []Permission {
-		var out []Permission
-		for _, o := range objs {
-			for _, a := range acts {
-				out = append(out, Permission{Object: o, Action: a})
-			}
-		}
-		return out
-	}
-	r := []string{ActRead}
-	rw := []string{ActRead, ActWrite}
-	all := []string{ActAll}
-	join := func(lists ...[]Permission) []Permission {
-		var out []Permission
-		for _, l := range lists {
-			out = append(out, l...)
+//	roles := append(authperm.StandardRoles(), authperm.Role{Name: "editor", Inherits: []string{authperm.RoleUser},
+//		Permissions: []authperm.Permission{{Object: "posts", Action: authperm.ActEdit}}})
+func StandardRoles() []Role {
+	on := func(obj string, acts ...string) []Permission {
+		out := make([]Permission, 0, len(acts))
+		for _, a := range acts {
+			out = append(out, Permission{Object: obj, Action: a})
 		}
 		return out
 	}
 	return []Role{
-		{Name: RoleViewer, Description: "Read content",
-			Permissions: join(on(r, resources...), on(r, ObjComments))},
-		{Name: RoleAuthor, Description: "Create and edit content", Inherits: []string{RoleViewer},
-			Permissions: join(on([]string{ActWrite}, resources...), on(rw, ObjMedia))},
-		{Name: RoleEditor, Description: "Publish and delete content", Inherits: []string{RoleAuthor},
-			Permissions: join(on([]string{ActDelete}, resources...), on(all, ObjMedia))},
-		{Name: RoleModerator, Description: "Moderate comments and users", Inherits: []string{RoleViewer},
-			Permissions: join(on(all, ObjComments), on(r, ObjUsers, ObjReports))},
-		{Name: RoleSupport, Description: "Help users", Inherits: []string{RoleViewer},
-			Permissions: join(on(rw, ObjUsers), on(r, ObjReports))},
-		{Name: RoleBilling, Description: "Manage billing", Inherits: []string{RoleViewer},
-			Permissions: join(on(all, ObjBilling), on(r, ObjReports))},
-		{Name: RoleAuditor, Description: "Read-only compliance access", Inherits: []string{RoleViewer},
-			Permissions: on(r, ObjUsers, ObjPerm, ObjSettings, ObjReports, ObjAudit)},
-		{Name: RoleManager, Description: "Manage team, content and reports", Inherits: []string{RoleEditor, RoleModerator},
-			Permissions: on(all, ObjUsers, ObjReports)},
-		{Name: RoleAdmin, Description: "Manage app, roles and settings", Inherits: []string{RoleManager},
-			Permissions: join(on(all, ObjPerm, ObjSettings, ObjBilling), on(r, ObjAudit))},
-		{Name: RoleSuperAdmin, Description: "Full access",
-			Permissions: on(all, "*")},
+		{Name: RoleGuest, Description: "Not logged in: view", Permissions: on("*", ActView)},
+		{Name: RoleUser, Description: "Logged in: view, create; edit/delete own", Permissions: on("*", ActView, ActCreate)},
+		{Name: RoleOwner, Description: "Owner of a resource: view, edit, delete", Permissions: on("*", ActView, ActEdit, ActDelete)},
+		{Name: RoleAdmin, Description: "All resources, manage users and roles",
+			Permissions: append(on("*", ActView, ActCreate, ActEdit, ActDelete), Permission{Object: "perm", Action: ActManage})},
+		{Name: RoleRoot, Description: "Everything", Permissions: on("*", ActAll)},
+	}
+}
+
+func expandAction(act string) []string {
+	switch strings.ToLower(strings.TrimSpace(act)) {
+	case "read":
+		return []string{ActView}
+	case "write":
+		return []string{ActCreate, ActEdit}
+	default:
+		return []string{strings.TrimSpace(act)}
+	}
+}
+
+func checkAction(act string) string {
+	switch strings.ToLower(strings.TrimSpace(act)) {
+	case "read":
+		return ActView
+	case "write":
+		return ActEdit
+	default:
+		return strings.TrimSpace(act)
 	}
 }

@@ -1,7 +1,14 @@
 [
-  {"method":"GET","path":"/api/perm/me","label":"My permissions","description":"Returns current auth-api user, roles, and effective permissions.","expect_status":401,"expect_body":"\"authenticated\":false"},
-  {"method":"GET","path":"/api/perm/roles","label":"List roles","description":"Lists RBAC roles and permissions (requires perm:read).","expect_status":401,"expect_body":"\"authenticated\":false"},
-  {"method":"GET","path":"/api/perm/users","label":"List users and roles","description":"Lists auth_users with assigned roles (requires perm:read).","expect_status":401,"expect_body":"\"authenticated\":false"},
-  {"method":"GET","path":"/api/docs/items","label":"Read docs (protected)","description":"Protected route requiring docs read permission.","expect_status":401,"expect_body":"\"authenticated\":false"},
-  {"method":"POST","path":"/api/docs/items","label":"Write docs (protected)","description":"Protected route requiring docs write permission.","expect_status":401,"expect_body":"\"authenticated\":false"}
+  {"method": "GET", "path": "/admin/roles", "label": "Users & roles manager UI", "description": "Full page (admin, root).", "expect_status": 200, "expect_body": "perm-manager"},
+  {"method": "GET", "path": "/api/perm/ui/perm-manager.js", "label": "Embeddable component", "description": "<perm-manager> web component.", "expect_status": 200, "expect_body": "customElements"},
+  {"method": "GET", "path": "/api/perm/me", "label": "My permissions", "description": "Current user, roles, permissions.", "expect_status": 401, "expect_body": "\"authenticated\":false"},
+  {"method": "GET", "path": "/api/perm/roles", "label": "List roles", "description": "Needs perm:manage (admin, root).", "expect_status": 401, "expect_body": "\"authenticated\":false"},
+  {"method": "GET", "path": "/api/perm/users", "label": "List users and roles", "description": "Needs perm:manage (admin, root).", "expect_status": 401, "expect_body": "\"authenticated\":false"},
+  {"method": "POST", "path": "/api/perm/users", "label": "Add user", "description": "perm:manage + UserAdmin.", "expect_status": 401, "expect_body": "\"authenticated\":false"},
+  {"method": "DELETE", "path": "/api/perm/users/x", "label": "Delete user", "description": "perm:manage + UserAdmin.", "expect_status": 401, "expect_body": "\"authenticated\":false"},
+  {"method": "GET", "path": "/api/docs/items", "label": "View docs (guest)", "description": "docs:view, guest allowed.", "expect_status": 200, "expect_body": "\"access\":\"view\""},
+  {"method": "POST", "path": "/api/docs/items", "label": "Create docs (user)", "description": "docs:create, login required.", "expect_status": 401, "expect_body": "\"authenticated\":false"},
+  {"method": "GET", "path": "/api/notes", "label": "List notes (guest)", "description": "notes:view, guest allowed.", "expect_status": 200},
+  {"method": "POST", "path": "/api/notes", "label": "Create note (user)", "description": "notes:create, login required.", "expect_status": 401, "expect_body": "\"authenticated\":false"},
+  {"method": "DELETE", "path": "/api/notes/1", "label": "Delete note (owner)", "description": "Owner or admin only.", "expect_status": 401, "expect_body": "\"authenticated\":false"}
 ]

@@ -8,10 +8,7 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-const (
-	userContextKey  = "perm.current_user"
-	rolesContextKey = "perm.current_roles"
-)
+const userContextKey = "perm.current_user"
 
 // CurrentUser returns the authenticated user resolved by auth-perm middleware.
 func CurrentUser(c *gin.Context) (User, bool) {
@@ -23,99 +20,96 @@ func CurrentUser(c *gin.Context) (User, bool) {
 	return user, ok
 }
 
-// Require returns Gin middleware that allows only authenticated users who
-// satisfy Casbin permission (obj, act).
+// Require: r.DELETE("/posts/:id", perms.Require("posts", authperm.ActDelete), h)
 func (m *Module) Require(obj, act string) gin.HandlerFunc {
-	return func(c *gin.Context) {
-		user, ok := m.resolveUser(c)
-		if !ok {
-			m.rejectUnauthorized(c)
-			return
-		}
-		allowed, err := m.Enforce(user.ID, obj, act)
-		if err != nil || !allowed {
-			m.rejectForbidden(c, obj, act)
-			return
-		}
-		c.Next()
-	}
+	return func(c *gin.Context) { m.check(c, obj, act, nil) }
 }
 
-// RequireAccess maps the HTTP method on obj to a standard access action
-// ("read" for GET/HEAD/OPTIONS, "write" for POST/PUT/PATCH, "delete" for DELETE).
+// RequireAccess: r.Any("/posts", perms.RequireAccess("posts"), h) // GET=view POST=create PUT/PATCH=edit DELETE=delete
 func (m *Module) RequireAccess(obj string) gin.HandlerFunc {
-	return func(c *gin.Context) {
-		user, ok := m.resolveUser(c)
-		if !ok {
-			m.rejectUnauthorized(c)
-			return
-		}
-		act := ActionForMethod(c.Request.Method)
-		allowed, err := m.Enforce(user.ID, obj, act)
-		if err != nil || !allowed {
-			m.rejectForbidden(c, obj, act)
-			return
-		}
-		c.Next()
-	}
+	return func(c *gin.Context) { m.check(c, obj, ActionForMethod(c.Request.Method), nil) }
 }
 
-// RequireRoute protects the route using its matched Gin path (or URL path) and HTTP method action.
+// RequireOwner:
+//
+//	r.PUT("/posts/:id", perms.RequireOwner("posts", func(c *gin.Context) (string, error) {
+//		return db.PostAuthorID(c.Param("id"))
+//	}), h)
+func (m *Module) RequireOwner(obj string, ownerOf func(*gin.Context) (string, error)) gin.HandlerFunc {
+	return func(c *gin.Context) { m.check(c, obj, ActionForMethod(c.Request.Method), ownerOf) }
+}
+
+// RequireRoute: r.GET("/api/x/:id", perms.RequireRoute(), h) // obj = route path
 func (m *Module) RequireRoute() gin.HandlerFunc {
 	return func(c *gin.Context) {
-		user, ok := m.resolveUser(c)
-		if !ok {
-			m.rejectUnauthorized(c)
-			return
-		}
 		obj := c.FullPath()
 		if obj == "" {
 			obj = c.Request.URL.Path
 		}
-		act := ActionForMethod(c.Request.Method)
-		allowed, err := m.Enforce(user.ID, obj, act)
-		if err != nil || !allowed {
-			m.rejectForbidden(c, obj, act)
-			return
-		}
-		c.Next()
+		m.check(c, obj, ActionForMethod(c.Request.Method), nil)
 	}
 }
 
-// RequireAny allows access if the authenticated user satisfies at least one permission.
+// RequireAny: perms.RequireAny(authperm.Permission{Object: "posts", Action: "edit"}, ...)
 func (m *Module) RequireAny(perms ...Permission) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		user, ok := m.resolveUser(c)
-		if !ok {
-			m.rejectUnauthorized(c)
-			return
-		}
 		for _, p := range perms {
-			if m.Can(user.ID, p.Object, p.Action) {
+			if m.allowed(user.ID, ok, p.Object, p.Action) {
 				c.Next()
 				return
 			}
+		}
+		if !ok {
+			m.rejectUnauthorized(c)
+			return
 		}
 		m.rejectForbidden(c, "", "")
 	}
 }
 
-// RequireAll requires the authenticated user to satisfy all listed permissions.
+// RequireAll: perms.RequireAll(authperm.Permission{Object: "posts", Action: "edit"}, ...)
 func (m *Module) RequireAll(perms ...Permission) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		user, ok := m.resolveUser(c)
-		if !ok {
-			m.rejectUnauthorized(c)
-			return
-		}
 		for _, p := range perms {
-			if !m.Can(user.ID, p.Object, p.Action) {
+			if !m.allowed(user.ID, ok, p.Object, p.Action) {
+				if !ok {
+					m.rejectUnauthorized(c)
+					return
+				}
 				m.rejectForbidden(c, p.Object, p.Action)
 				return
 			}
 		}
 		c.Next()
 	}
+}
+
+func (m *Module) check(c *gin.Context, obj, act string, ownerOf func(*gin.Context) (string, error)) {
+	user, ok := m.resolveUser(c)
+	if m.allowed(user.ID, ok, obj, act) {
+		c.Next()
+		return
+	}
+	if !ok {
+		m.rejectUnauthorized(c)
+		return
+	}
+	if ownerOf != nil {
+		if owner, err := ownerOf(c); err == nil && owner != "" && owner == user.ID && m.Can(m.config.OwnerRole, obj, act) {
+			c.Next()
+			return
+		}
+	}
+	m.rejectForbidden(c, obj, act)
+}
+
+func (m *Module) allowed(userID string, loggedIn bool, obj, act string) bool {
+	if !loggedIn {
+		return m.config.GuestRole != "" && m.Can(m.config.GuestRole, obj, act)
+	}
+	return m.Can(userID, obj, act) || (m.config.DefaultRole != "" && m.Can(m.config.DefaultRole, obj, act))
 }
 
 // RequireRole allows access if the authenticated user holds any of the listed roles.
@@ -129,7 +123,6 @@ func (m *Module) RequireRole(roles ...string) gin.HandlerFunc {
 		if m.enforcer != nil {
 			userRoles, err := m.enforcer.GetImplicitRolesForUser(user.ID)
 			if err == nil {
-				c.Set(rolesContextKey, userRoles)
 				for _, required := range roles {
 					for _, held := range userRoles {
 						if held == normalizeName(required) {
@@ -144,15 +137,17 @@ func (m *Module) RequireRole(roles ...string) gin.HandlerFunc {
 	}
 }
 
-// ActionForMethod maps an HTTP method to a canonical CRUD permission action.
+// ActionForMethod: GET HEAD OPTIONS=view POST=create PUT PATCH=edit DELETE=delete
 func ActionForMethod(method string) string {
 	switch strings.ToUpper(strings.TrimSpace(method)) {
 	case http.MethodGet, http.MethodHead, http.MethodOptions:
-		return "read"
+		return ActView
+	case http.MethodPost:
+		return ActCreate
 	case http.MethodDelete:
-		return "delete"
+		return ActDelete
 	default:
-		return "write"
+		return ActEdit
 	}
 }
 

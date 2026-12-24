@@ -1,0 +1,5 @@
+html { color-scheme: light dark; }
+body { margin: 0; background: #fff; }
+@media (prefers-color-scheme: dark) { body { background: #0d1117; } }
+perm-manager { display: block; max-width: 1012px; margin: 0 auto; padding: 32px 24px; }
+@media (max-width: 720px) { perm-manager { padding: 16px; } }

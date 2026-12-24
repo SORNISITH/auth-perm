@@ -135,11 +135,11 @@ func (s *SQLStore) LoadPolicy(m model.Model) error {
 		if err := rows.Scan(&r.PType, &r.V0, &r.V1, &r.V2, &r.V3, &r.V4, &r.V5); err != nil {
 			return fmt.Errorf("perm: scan policy: %w", err)
 		}
-		line := formatRuleLine(r)
-		if line != "" {
-			if err := persist.LoadPolicyLine(line, m); err != nil {
-				return err
-			}
+		if r.PType == "" {
+			continue
+		}
+		if err := persist.LoadPolicyArray(ruleFields(r), m); err != nil {
+			return err
 		}
 	}
 	return rows.Err()
@@ -246,9 +246,14 @@ func (s *SQLStore) UpsertRole(ctx context.Context, name, description string) err
 	if err != nil {
 		return err
 	}
-	affected, err := res.RowsAffected()
-	if err == nil && affected > 0 {
+	if affected, err := res.RowsAffected(); err == nil && affected > 0 {
 		return nil
+	}
+	// MySQL reports 0 rows when the description did not change.
+	var count int
+	countQuery := fmt.Sprintf("SELECT COUNT(*) FROM %s WHERE name = %s", s.RolesTable, s.bind(1))
+	if err := s.DB.QueryRowContext(ctx, countQuery, name).Scan(&count); err != nil || count > 0 {
+		return err
 	}
 	insertQuery := fmt.Sprintf("INSERT INTO %s (name, description, created_at) VALUES (%s, %s, %s)",
 		s.RolesTable, s.bind(1), s.bind(2), s.bind(3))
@@ -321,13 +326,13 @@ func toRuleRow(ptype string, rule []string) ruleRow {
 	return row
 }
 
-func formatRuleLine(r ruleRow) string {
+func ruleFields(r ruleRow) []string {
 	fields := []string{r.PType, r.V0, r.V1, r.V2, r.V3, r.V4, r.V5}
 	end := len(fields)
 	for end > 1 && fields[end-1] == "" {
 		end--
 	}
-	return strings.Join(fields[:end], ", ")
+	return fields[:end]
 }
 
 func sqlitePragmas(dsn string) string {
@@ -338,5 +343,5 @@ func sqlitePragmas(dsn string) string {
 	if strings.Contains(dsn, "?") {
 		separator = "&"
 	}
-	return dsn + separator + "_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)"
+	return dsn + separator + "_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)&_txlock=immediate"
 }

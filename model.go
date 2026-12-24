@@ -1,13 +1,15 @@
 // Package authperm:
 //
 //	perms := authperm.New(authperm.Config{Router: r, Auth: auth, DB: db, Dialect: dialect,
-//		Roles: authperm.StandardRoles("docs"), Admins: []string{"root@x.com"}})
+//		Roles: authperm.StandardRoles(), DefaultRole: authperm.RoleUser, GuestRole: authperm.RoleGuest,
+//		Admins: []string{"root@x.com"}, AdminRole: authperm.RoleRoot})
 //	r.Use(perms.KeepAdmins())
 //	err := perms.Init()
-//	r.GET("/api/docs", perms.RequireAccess("docs"), h)
+//	r.GET("/api/posts", perms.RequireAccess("posts"), h)
+//	r.PUT("/api/posts/:id", perms.RequireOwner("posts", ownerOf), h)
 //
 // Routes: /api/perm/me /check /roles /policies /users /users/:id/roles
-// Custom: Config{Roles, Prefix, ModelText, Users, OnUnauthorized, OnForbidden}
+// Custom: Config{Roles, DefaultRole, GuestRole, OwnerRole, Prefix, ModelText, Users, OnUnauthorized, OnForbidden}
 package authperm
 
 import (

@@ -32,12 +32,28 @@ type Config struct {
 	OnUnauthorized  gin.HandlerFunc // JSON 401
 	OnForbidden     gin.HandlerFunc // JSON 403
 
-	// Roles: []authperm.Role{{Name: "viewer", Permissions: []authperm.Permission{{Object: "docs", Action: "read"}}}}
+	// Roles: authperm.StandardRoles() // seeded once; later changes: perms.Seed(ctx, role)
 	Roles []Role
 	// Admins: []string{"root@example.com"}  -> gets AdminRole on Init and via KeepAdmins()
 	Admins []string
 	// AdminRole: "admin" (default)
 	AdminRole string
+	// DefaultRole: authperm.RoleUser -> every logged-in user
+	DefaultRole string
+	// GuestRole: authperm.RoleGuest -> not logged in (else 401)
+	GuestRole string
+	// OwnerRole: "owner" (default) -> RequireOwner / CanOwn
+	OwnerRole string
+	// RootRole: "root" (default) -> only root changes root/admin/built-in roles
+	RootRole string
+	// DisableUI: true -> no GET {Prefix}/ui
+	DisableUI bool
+	// LoginURL: "/auth/login" -> UI sign-in link
+	LoginURL string
+	// RefreshURL: "/auth/api/refresh" (default from auth-api) -> UI renews expired session
+	RefreshURL string
+	// UserAdmin: default Auth when it implements authapi.UserAdmin -> add/edit/delete users
+	UserAdmin authapi.UserAdmin
 }
 
 type Module struct {
@@ -152,10 +168,45 @@ func (m *Module) InitContext(ctx context.Context) error {
 	m.enforcer = enforcer
 
 	if strings.TrimSpace(c.AdminRole) == "" {
-		c.AdminRole = "admin"
+		c.AdminRole = RoleAdmin
 	}
-	if err := m.Seed(ctx, c.Roles...); err != nil {
+	if strings.TrimSpace(c.OwnerRole) == "" {
+		c.OwnerRole = RoleOwner
+	}
+	if strings.TrimSpace(c.RootRole) == "" {
+		c.RootRole = RoleRoot
+	}
+	if am, ok := c.Auth.(*authapi.Module); ok && am != nil {
+		if c.RefreshURL == "" && am.RefreshTokenTTL > 0 {
+			c.RefreshURL = am.Routes.RefreshBackend
+		}
+		if c.LoginURL == "" {
+			c.LoginURL = am.Routes.LoginPage
+		}
+	}
+	if c.UserAdmin == nil {
+		if ua, ok := c.Auth.(authapi.UserAdmin); ok {
+			c.UserAdmin = ua
+		}
+	}
+	if err := m.migrateActions(); err != nil {
 		return err
+	}
+	records, err := store.ListRoleRecords(ctx)
+	if err != nil {
+		return err
+	}
+	seeded := make(map[string]bool, len(records))
+	for _, rec := range records {
+		seeded[rec.Name] = true
+	}
+	for _, role := range c.Roles {
+		if seeded[normalizeName(role.Name)] {
+			continue // keep changes made at runtime
+		}
+		if err := m.Seed(ctx, role); err != nil {
+			return err
+		}
 	}
 	for _, email := range c.Admins {
 		if err := m.AssignRoleByEmail(ctx, email, c.AdminRole); err != nil && !errors.Is(err, ErrUserNotFound) {
@@ -171,11 +222,11 @@ func (m *Module) InitContext(ctx context.Context) error {
 
 // Seed:
 //
-//	perms.Seed(ctx, authperm.Role{Name: "editor", Permissions: []authperm.Permission{{Object: "docs", Action: "write"}}})
+//	perms.Seed(ctx, authperm.Role{Name: "editor", Inherits: []string{"user"}, Permissions: []authperm.Permission{{Object: "posts", Action: "edit"}}})
 func (m *Module) Seed(ctx context.Context, roles ...Role) error {
 	for _, role := range roles {
-		if err := m.AddRole(ctx, role.Name, role.Description); err != nil {
-			return fmt.Errorf("perm: seed role %q: %w", role.Name, err)
+		if normalizeName(role.Name) == "" {
+			return ErrRoleRequired
 		}
 		for _, p := range role.Permissions {
 			if err := m.Grant(ctx, role.Name, p.Object, p.Action); err != nil {
@@ -186,6 +237,10 @@ func (m *Module) Seed(ctx context.Context, roles ...Role) error {
 			if _, err := m.enforcer.AddGroupingPolicy(normalizeName(role.Name), normalizeName(parent)); err != nil {
 				return fmt.Errorf("perm: %q inherits %q: %w", role.Name, parent, err)
 			}
+		}
+		// Last: the record marks the role as fully seeded.
+		if err := m.AddRole(ctx, role.Name, role.Description); err != nil {
+			return fmt.Errorf("perm: seed role %q: %w", role.Name, err)
 		}
 	}
 	return nil
@@ -303,8 +358,10 @@ func (m *Module) Grant(ctx context.Context, subject, obj, act string) error {
 	if sub == "" || object == "" || action == "" {
 		return ErrInvalidInput
 	}
-	if _, err := m.enforcer.AddPolicy(sub, object, action); err != nil {
-		return err
+	for _, a := range expandAction(action) {
+		if _, err := m.enforcer.AddPolicy(sub, object, a); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -320,8 +377,12 @@ func (m *Module) Revoke(_ context.Context, subject, obj, act string) error {
 	if sub == "" || object == "" || action == "" {
 		return ErrInvalidInput
 	}
-	_, err := m.enforcer.RemovePolicy(sub, object, action)
-	return err
+	for _, a := range expandAction(action) {
+		if _, err := m.enforcer.RemovePolicy(sub, object, a); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // AssignRole assigns a role to a user ID and persists the grouping rule in SQL.
@@ -469,7 +530,7 @@ func (m *Module) Enforce(subject, obj, act string) (bool, error) {
 	if err := m.ensureReady(); err != nil {
 		return false, err
 	}
-	return m.enforcer.Enforce(strings.TrimSpace(subject), strings.TrimSpace(obj), strings.TrimSpace(act))
+	return m.enforcer.Enforce(strings.TrimSpace(subject), strings.TrimSpace(obj), checkAction(act))
 }
 
 // Can checks whether subject has permission (obj, act), returning false on errors.
@@ -478,14 +539,21 @@ func (m *Module) Can(subject, obj, act string) bool {
 	return err == nil && allowed
 }
 
-// CanRead checks whether subject has "read" permission on obj.
-func (m *Module) CanRead(subject, obj string) bool {
-	return m.Can(subject, obj, "read")
-}
+// Deprecated: use Can(sub, obj, ActView).
+func (m *Module) CanRead(subject, obj string) bool { return m.Can(subject, obj, ActView) }
 
-// CanWrite checks whether subject has "write" permission on obj.
-func (m *Module) CanWrite(subject, obj string) bool {
-	return m.Can(subject, obj, "write")
+// Deprecated: use Can(sub, obj, ActEdit).
+func (m *Module) CanWrite(subject, obj string) bool { return m.Can(subject, obj, ActEdit) }
+
+// CanOwn:
+//
+//	perms.CanOwn(user.ID, post.AuthorID, "posts", authperm.ActEdit)
+func (m *Module) CanOwn(userID, ownerID, obj, act string) bool {
+	uid := strings.TrimSpace(userID)
+	if uid != "" && m.allowed(uid, true, obj, act) {
+		return true
+	}
+	return uid != "" && uid == strings.TrimSpace(ownerID) && m.Can(m.config.OwnerRole, obj, act)
 }
 
 func (m *Module) ensureReady() error {
@@ -521,4 +589,25 @@ func policiesToPermissions(policies [][]string) []Permission {
 		perms = append(perms, Permission{Object: p[1], Action: p[2]})
 	}
 	return perms
+}
+
+func (m *Module) migrateActions() error {
+	policies, err := m.enforcer.GetPolicy()
+	if err != nil {
+		return err
+	}
+	for _, p := range policies {
+		if len(p) < 3 || (p[2] != "read" && p[2] != "write") {
+			continue
+		}
+		for _, a := range expandAction(p[2]) {
+			if _, err := m.enforcer.AddPolicy(p[0], p[1], a); err != nil {
+				return err
+			}
+		}
+		if _, err := m.enforcer.RemovePolicy(p[0], p[1], p[2]); err != nil {
+			return err
+		}
+	}
+	return nil
 }
