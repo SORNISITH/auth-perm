@@ -43,6 +43,17 @@ func TestUI(t *testing.T) {
 			}
 		}
 	}
+	router := gin.New()
+	if err := New(Config{Router: router.Group("/v1"), Auth: headerAuth{}, DSN: t.TempDir() + "/perm.db"}).Init(); err != nil {
+		t.Fatal(err)
+	}
+	for path, want := range map[string]string{"/v1/api/perm/ui": `api="/v1/api/perm"`, "/v1/api/perm/ui/perm-manager.js": "customElements"} {
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
+		if body := w.Body.String(); !strings.Contains(body, want) || strings.HasSuffix(path, "/ui") && !strings.Contains(body, `src="/v1/api/perm/ui/perm-manager.js"`) {
+			t.Errorf("group %s = %d", path, w.Code)
+		}
+	}
 	bad := errors.New("bad page")
 	if err := New(Config{Router: gin.New(), Auth: headerAuth{}, DSN: t.TempDir() + "/perm.db", UI: fakeUI{bad}}).Init(); !errors.Is(err, bad) {
 		t.Errorf("error of the page is lost: %v", err)

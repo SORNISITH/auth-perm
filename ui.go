@@ -1,6 +1,8 @@
 package authperm
 
 import (
+	"strings"
+
 	authpermui "github.com/SORNISITH/auth-perm-ui"
 	"github.com/gin-gonic/gin"
 )
@@ -14,8 +16,8 @@ type Frontend interface {
 }
 
 // frontendConfig [Private]: returns the paths for the page.
-func (m *Module) frontendConfig() FrontendConfig {
-	return FrontendConfig{Prefix: m.config.Prefix + "/ui", API: m.config.Prefix, LoginURL: m.config.LoginURL, RefreshURL: m.config.RefreshURL}
+func (m *Module) frontendConfig(router gin.IRouter) FrontendConfig {
+	return FrontendConfig{Prefix: m.config.Prefix + "/ui", API: basePath(router) + m.config.Prefix, LoginURL: m.config.LoginURL, RefreshURL: m.config.RefreshURL}
 }
 
 // frontend [Private]: returns Config.UI or the page from auth-perm-ui.
@@ -32,5 +34,13 @@ func (m *Module) UIHandler() gin.HandlerFunc {
 	if !ok {
 		ui = authpermui.New(authpermui.Config{})
 	}
-	return ui.Page(m.frontendConfig())
+	return ui.Page(m.frontendConfig(m.config.Router))
+}
+
+// basePath [Private]: returns the address of a router group, "" for the main router.
+func basePath(router gin.IRouter) string {
+	if group, ok := router.(interface{ BasePath() string }); ok {
+		return strings.TrimRight(group.BasePath(), "/")
+	}
+	return ""
 }

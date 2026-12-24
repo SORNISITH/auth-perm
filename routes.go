@@ -48,7 +48,7 @@ func (m *Module) mount(router gin.IRouter) error {
 		return nil
 	}
 	if !m.config.DisableUI {
-		if err := m.frontend().Mount(router, m.frontendConfig()); err != nil {
+		if err := m.frontend().Mount(router, m.frontendConfig(router)); err != nil {
 			return err
 		}
 	}
