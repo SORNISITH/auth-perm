@@ -10,6 +10,7 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+// userRequest [Private]: body of the user routes.
 type userRequest struct {
 	Email    string   `json:"email"`
 	Username string   `json:"username"`
@@ -17,6 +18,7 @@ type userRequest struct {
 	Roles    []string `json:"roles"`
 }
 
+// handleCreateUser [Route]: POST /api/perm/users
 func (m *Module) handleCreateUser(c *gin.Context) {
 	var req userRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -47,6 +49,7 @@ func (m *Module) handleCreateUser(c *gin.Context) {
 	c.JSON(http.StatusCreated, UserSummary{User: User{ID: user.ID, Email: user.Email, Username: user.Username}, Roles: roles})
 }
 
+// handleUpdateUser [Route]: PATCH /api/perm/users/:id
 func (m *Module) handleUpdateUser(c *gin.Context) {
 	id := c.Param("id")
 	var req userRequest
@@ -69,6 +72,7 @@ func (m *Module) handleUpdateUser(c *gin.Context) {
 	c.JSON(http.StatusOK, UserSummary{User: User{ID: user.ID, Email: user.Email, Username: user.Username}, Roles: roles})
 }
 
+// handleSetPassword [Route]: PUT /api/perm/users/:id/password
 func (m *Module) handleSetPassword(c *gin.Context) {
 	id := c.Param("id")
 	var req userRequest
@@ -86,6 +90,7 @@ func (m *Module) handleSetPassword(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"user_id": id, "password": "updated", "sessions": "revoked"})
 }
 
+// handleDeleteUser [Route]: DELETE /api/perm/users/:id
 func (m *Module) handleDeleteUser(c *gin.Context) {
 	id := c.Param("id")
 	if !m.userEditAllowed(c, id, true) {
@@ -102,6 +107,7 @@ func (m *Module) handleDeleteUser(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"deleted": id})
 }
 
+// userEditAllowed [Private]: checks whether the signed-in user may change the target user.
 func (m *Module) userEditAllowed(c *gin.Context, target string, deleting bool) bool {
 	actor := m.actorID(c)
 	switch {
@@ -119,7 +125,7 @@ func (m *Module) userEditAllowed(c *gin.Context, target string, deleting bool) b
 	return false
 }
 
-// adminEmailAllowed: Config.Admins emails receive AdminRole, so only root may hand them out.
+// adminEmailAllowed [Private]: allows only root to use an email from Config.Admins.
 func (m *Module) adminEmailAllowed(c *gin.Context, target, email string) bool {
 	if !containsFold(m.config.Admins, strings.TrimSpace(email)) || m.IsRoot(m.actorID(c)) {
 		return true
@@ -131,7 +137,7 @@ func (m *Module) adminEmailAllowed(c *gin.Context, target, email string) bool {
 	return false
 }
 
-// outranks: name (user ID or role) has a role or permission that actor may not hand out.
+// outranks [Private]: reports whether a user or role has more access than the actor.
 func (m *Module) outranks(actor, name string) bool {
 	if m.hasProtectedRole(name) {
 		return true
@@ -148,6 +154,7 @@ func (m *Module) outranks(actor, name string) bool {
 	return false
 }
 
+// roleExists [Private]: replies 400 when the role does not exist.
 func (m *Module) roleExists(c *gin.Context, name string) bool {
 	roles, err := m.ListRoles(c.Request.Context())
 	if err != nil {
@@ -163,7 +170,7 @@ func (m *Module) roleExists(c *gin.Context, name string) bool {
 	return false
 }
 
-// hasProtectedRole: name is a user ID or a role; true when it is, holds, or inherits root/admin.
+// hasProtectedRole [Private]: reports whether a user or role is, has or inherits root or admin.
 func (m *Module) hasProtectedRole(name string) bool {
 	if m.protectedRole(name) {
 		return true
@@ -180,6 +187,7 @@ func (m *Module) hasProtectedRole(name string) bool {
 	return false
 }
 
+// lastRoot [Private]: reports whether the user is the only root.
 func (m *Module) lastRoot(userID string) bool {
 	if !m.IsRoot(userID) {
 		return false
@@ -188,15 +196,24 @@ func (m *Module) lastRoot(userID string) bool {
 	if err != nil {
 		return false
 	}
+	records, err := m.store.ListRoleRecords(context.Background())
+	if err != nil {
+		return true
+	}
+	roles := make(map[string]bool, len(records))
+	for _, rec := range records {
+		roles[rec.Name] = true
+	}
 	roots := 0
 	for _, u := range users {
-		if !m.builtinRole(u) {
+		if !roles[u] && !m.builtinRole(u) {
 			roots++
 		}
 	}
 	return roots <= 1
 }
 
+// userError [Private]: writes the HTTP error for a user operation.
 func userError(c *gin.Context, err error) {
 	status := http.StatusInternalServerError
 	switch {

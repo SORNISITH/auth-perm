@@ -11,11 +11,7 @@ import (
 //go:embed web
 var webFS embed.FS
 
-// UIHandler:
-//
-//	router.GET("/admin/roles", perms.UIHandler())                 // full page
-//	<script type="module" src="/api/perm/ui/perm-manager.js"></script>
-//	<perm-manager api="/api/perm" login="/auth/login"></perm-manager> // inside any page
+// UIHandler [Public]: serves the role manager page.
 func (m *Module) UIHandler() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		page, err := webFS.ReadFile("web/page.html")
@@ -28,6 +24,7 @@ func (m *Module) UIHandler() gin.HandlerFunc {
 	}
 }
 
+// serveUIFile [Route]: GET /api/perm/ui/:file
 func (m *Module) serveUIFile(c *gin.Context) {
 	switch name := c.Param("file"); name {
 	case "perm-manager.js", "perm-manager.css", "page.css":

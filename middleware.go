@@ -10,7 +10,7 @@ import (
 
 const userContextKey = "perm.current_user"
 
-// CurrentUser returns the authenticated user resolved by auth-perm middleware.
+// CurrentUser [Public]: returns the user stored in the Gin context.
 func CurrentUser(c *gin.Context) (User, bool) {
 	value, ok := c.Get(userContextKey)
 	if !ok {
@@ -20,26 +20,22 @@ func CurrentUser(c *gin.Context) (User, bool) {
 	return user, ok
 }
 
-// Require: r.DELETE("/posts/:id", perms.Require("posts", authperm.ActDelete), h)
+// Require [Public]: allows users with this permission.
 func (m *Module) Require(obj, act string) gin.HandlerFunc {
 	return func(c *gin.Context) { m.check(c, obj, act, nil) }
 }
 
-// RequireAccess: r.Any("/posts", perms.RequireAccess("posts"), h) // GET=view POST=create PUT/PATCH=edit DELETE=delete
+// RequireAccess [Public]: allows users with the permission that matches the HTTP method.
 func (m *Module) RequireAccess(obj string) gin.HandlerFunc {
 	return func(c *gin.Context) { m.check(c, obj, ActionForMethod(c.Request.Method), nil) }
 }
 
-// RequireOwner:
-//
-//	r.PUT("/posts/:id", perms.RequireOwner("posts", func(c *gin.Context) (string, error) {
-//		return db.PostAuthorID(c.Param("id"))
-//	}), h)
+// RequireOwner [Public]: allows users with the permission or the owner of the item.
 func (m *Module) RequireOwner(obj string, ownerOf func(*gin.Context) (string, error)) gin.HandlerFunc {
 	return func(c *gin.Context) { m.check(c, obj, ActionForMethod(c.Request.Method), ownerOf) }
 }
 
-// RequireRoute: r.GET("/api/x/:id", perms.RequireRoute(), h) // obj = route path
+// RequireRoute [Public]: allows users with permission on the route path.
 func (m *Module) RequireRoute() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		obj := c.FullPath()
@@ -50,7 +46,7 @@ func (m *Module) RequireRoute() gin.HandlerFunc {
 	}
 }
 
-// RequireAny: perms.RequireAny(authperm.Permission{Object: "posts", Action: "edit"}, ...)
+// RequireAny [Public]: allows users with at least one of the permissions.
 func (m *Module) RequireAny(perms ...Permission) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		user, ok := m.resolveUser(c)
@@ -68,7 +64,7 @@ func (m *Module) RequireAny(perms ...Permission) gin.HandlerFunc {
 	}
 }
 
-// RequireAll: perms.RequireAll(authperm.Permission{Object: "posts", Action: "edit"}, ...)
+// RequireAll [Public]: allows users with all of the permissions.
 func (m *Module) RequireAll(perms ...Permission) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		user, ok := m.resolveUser(c)
@@ -86,6 +82,7 @@ func (m *Module) RequireAll(perms ...Permission) gin.HandlerFunc {
 	}
 }
 
+// check [Private]: runs the permission check for a request.
 func (m *Module) check(c *gin.Context, obj, act string, ownerOf func(*gin.Context) (string, error)) {
 	user, ok := m.resolveUser(c)
 	if m.allowed(user.ID, ok, obj, act) {
@@ -105,6 +102,7 @@ func (m *Module) check(c *gin.Context, obj, act string, ownerOf func(*gin.Contex
 	m.rejectForbidden(c, obj, act)
 }
 
+// allowed [Private]: checks a permission with the default and guest roles.
 func (m *Module) allowed(userID string, loggedIn bool, obj, act string) bool {
 	if !loggedIn {
 		return m.config.GuestRole != "" && m.Can(m.config.GuestRole, obj, act)
@@ -112,7 +110,7 @@ func (m *Module) allowed(userID string, loggedIn bool, obj, act string) bool {
 	return m.Can(userID, obj, act) || (m.config.DefaultRole != "" && m.Can(m.config.DefaultRole, obj, act))
 }
 
-// RequireRole allows access if the authenticated user holds any of the listed roles.
+// RequireRole [Public]: allows users with one of the roles.
 func (m *Module) RequireRole(roles ...string) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		user, ok := m.resolveUser(c)
@@ -137,7 +135,7 @@ func (m *Module) RequireRole(roles ...string) gin.HandlerFunc {
 	}
 }
 
-// ActionForMethod: GET HEAD OPTIONS=view POST=create PUT PATCH=edit DELETE=delete
+// ActionForMethod [Public]: returns the action for an HTTP method.
 func ActionForMethod(method string) string {
 	switch strings.ToUpper(strings.TrimSpace(method)) {
 	case http.MethodGet, http.MethodHead, http.MethodOptions:
@@ -151,6 +149,7 @@ func ActionForMethod(method string) string {
 	}
 }
 
+// resolveUser [Private]: finds the signed-in user and stores it in the context.
 func (m *Module) resolveUser(c *gin.Context) (authapi.User, bool) {
 	if m.config.Auth != nil {
 		if user, ok := m.config.Auth.CurrentUser(c); ok && user.ID != "" {
@@ -165,6 +164,7 @@ func (m *Module) resolveUser(c *gin.Context) (authapi.User, bool) {
 	return authapi.User{}, false
 }
 
+// rejectUnauthorized [Private]: replies 401 or runs OnUnauthorized.
 func (m *Module) rejectUnauthorized(c *gin.Context) {
 	if m.config.OnUnauthorized != nil {
 		m.config.OnUnauthorized(c)
@@ -177,6 +177,7 @@ func (m *Module) rejectUnauthorized(c *gin.Context) {
 	})
 }
 
+// rejectForbidden [Private]: replies 403 or runs OnForbidden.
 func (m *Module) rejectForbidden(c *gin.Context, obj, act string) {
 	if m.config.OnForbidden != nil {
 		m.config.OnForbidden(c)
@@ -196,9 +197,7 @@ func (m *Module) rejectForbidden(c *gin.Context, obj, act string) {
 	c.AbortWithStatusJSON(http.StatusForbidden, payload)
 }
 
-// KeepAdmins:
-//
-//	router.Use(perms.KeepAdmins()) // before routes; Config.Admins always hold Config.AdminRole
+// KeepAdmins [Public]: gives AdminRole to users in Config.Admins.
 func (m *Module) KeepAdmins() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if m.config.Auth == nil || len(m.config.Admins) == 0 || m.enforcer == nil {
@@ -223,6 +222,7 @@ func (m *Module) KeepAdmins() gin.HandlerFunc {
 	}
 }
 
+// containsFold [Private]: reports whether the list has the value, ignoring case.
 func containsFold(list []string, value string) bool {
 	for _, item := range list {
 		if strings.EqualFold(strings.TrimSpace(item), value) {

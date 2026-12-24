@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	authapi "github.com/SORNISITH/auth-api"
@@ -13,6 +14,7 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+// Config [Public]: settings and dependencies.
 type Config struct {
 	Router          gin.IRouter           // set -> mounts Prefix routes
 	Auth            authapi.Authenticator // auth-api module
@@ -56,6 +58,7 @@ type Config struct {
 	UserAdmin authapi.UserAdmin
 }
 
+// Module [Public]: permission module.
 type Module struct {
 	config   Config
 	store    *SQLStore
@@ -66,14 +69,17 @@ type Module struct {
 // Deprecated: use Module.
 type Engine = Module
 
+// New [Public]: creates the module.
 func New(config Config) *Module {
 	return &Module{config: config}
 }
 
+// Init [Public]: opens the store, adds the roles and mounts the routes.
 func (m *Module) Init() error {
 	return m.InitContext(context.Background())
 }
 
+// InitContext [Public]: runs Init with a context.
 func (m *Module) InitContext(ctx context.Context) error {
 	c := &m.config
 	dialect, err := ParseDialect(string(c.Dialect))
@@ -93,7 +99,10 @@ func (m *Module) InitContext(ctx context.Context) error {
 			case MySQL:
 				driverName = "mysql"
 			case PostgreSQL:
-				driverName = "postgres"
+				driverName = "pgx"
+				if slices.Contains(sql.Drivers(), "postgres") {
+					driverName = "postgres"
+				}
 			}
 		}
 		dsn := strings.TrimSpace(c.DSN)
@@ -220,9 +229,7 @@ func (m *Module) InitContext(ctx context.Context) error {
 	return nil
 }
 
-// Seed:
-//
-//	perms.Seed(ctx, authperm.Role{Name: "editor", Inherits: []string{"user"}, Permissions: []authperm.Permission{{Object: "posts", Action: "edit"}}})
+// Seed [Public]: creates or updates roles with their permissions.
 func (m *Module) Seed(ctx context.Context, roles ...Role) error {
 	for _, role := range roles {
 		if normalizeName(role.Name) == "" {
@@ -238,7 +245,7 @@ func (m *Module) Seed(ctx context.Context, roles ...Role) error {
 				return fmt.Errorf("perm: %q inherits %q: %w", role.Name, parent, err)
 			}
 		}
-		// Last: the record marks the role as fully seeded.
+		// Marks the role as seeded.
 		if err := m.AddRole(ctx, role.Name, role.Description); err != nil {
 			return fmt.Errorf("perm: seed role %q: %w", role.Name, err)
 		}
@@ -246,7 +253,7 @@ func (m *Module) Seed(ctx context.Context, roles ...Role) error {
 	return nil
 }
 
-// Close closes the database connection if it was opened by auth-perm.
+// Close [Public]: closes the database connection if it was opened by auth-perm.
 func (m *Module) Close() error {
 	if m.store == nil {
 		return nil
@@ -254,12 +261,12 @@ func (m *Module) Close() error {
 	return m.store.Close()
 }
 
-// Enforcer exposes the underlying Casbin SyncedEnforcer for advanced rules.
+// Enforcer [Public]: returns the Casbin enforcer.
 func (m *Module) Enforcer() *casbin.SyncedEnforcer {
 	return m.enforcer
 }
 
-// Reload reloads Casbin policies from the SQL database.
+// Reload [Public]: loads the rules from SQL again.
 func (m *Module) Reload(_ context.Context) error {
 	if m.enforcer == nil {
 		return errors.New("perm: call Init before Reload")
@@ -267,7 +274,7 @@ func (m *Module) Reload(_ context.Context) error {
 	return m.enforcer.LoadPolicy()
 }
 
-// AddRole creates or updates a named role in the database.
+// AddRole [Public]: creates or updates a named role in the database.
 func (m *Module) AddRole(ctx context.Context, name, description string) error {
 	if err := m.ensureReady(); err != nil {
 		return err
@@ -279,7 +286,7 @@ func (m *Module) AddRole(ctx context.Context, name, description string) error {
 	return m.store.UpsertRole(ctx, role, strings.TrimSpace(description))
 }
 
-// DeleteRole deletes a role, its role permissions, and all user assignments for it.
+// DeleteRole [Public]: deletes a role with its permissions and assignments.
 func (m *Module) DeleteRole(ctx context.Context, name string) error {
 	if err := m.ensureReady(); err != nil {
 		return err
@@ -294,7 +301,7 @@ func (m *Module) DeleteRole(ctx context.Context, name string) error {
 	return m.store.DeleteRoleRecord(ctx, role)
 }
 
-// ListRoles returns all declared or policy-referenced roles along with their permissions.
+// ListRoles [Public]: returns all roles with their permissions.
 func (m *Module) ListRoles(ctx context.Context) ([]Role, error) {
 	if err := m.ensureReady(); err != nil {
 		return nil, err
@@ -346,8 +353,7 @@ func (m *Module) ListRoles(ctx context.Context) ([]Role, error) {
 	return roles, nil
 }
 
-// Grant adds a permission policy (subject, obj, act) to Casbin and persists it to SQL.
-// Subject can be a role name or a user ID.
+// Grant [Public]: gives a permission to a role or user.
 func (m *Module) Grant(ctx context.Context, subject, obj, act string) error {
 	if err := m.ensureReady(); err != nil {
 		return err
@@ -366,7 +372,7 @@ func (m *Module) Grant(ctx context.Context, subject, obj, act string) error {
 	return nil
 }
 
-// Revoke removes a permission policy (subject, obj, act) from Casbin and SQL.
+// Revoke [Public]: removes a permission from a role or user.
 func (m *Module) Revoke(_ context.Context, subject, obj, act string) error {
 	if err := m.ensureReady(); err != nil {
 		return err
@@ -385,7 +391,7 @@ func (m *Module) Revoke(_ context.Context, subject, obj, act string) error {
 	return nil
 }
 
-// AssignRole assigns a role to a user ID and persists the grouping rule in SQL.
+// AssignRole [Public]: gives a role to a user.
 func (m *Module) AssignRole(ctx context.Context, userID, role string) error {
 	if err := m.ensureReady(); err != nil {
 		return err
@@ -407,7 +413,7 @@ func (m *Module) AssignRole(ctx context.Context, userID, role string) error {
 	return err
 }
 
-// AssignRoleByEmail looks up a user in auth-api's users table by email and assigns the role.
+// AssignRoleByEmail [Public]: gives a role to the user with this email.
 func (m *Module) AssignRoleByEmail(ctx context.Context, email, role string) error {
 	if err := m.ensureReady(); err != nil {
 		return err
@@ -422,7 +428,7 @@ func (m *Module) AssignRoleByEmail(ctx context.Context, email, role string) erro
 	return m.AssignRole(ctx, user.ID, role)
 }
 
-// UnassignRole removes a role from a user ID.
+// UnassignRole [Public]: removes a role from a user.
 func (m *Module) UnassignRole(_ context.Context, userID, role string) error {
 	if err := m.ensureReady(); err != nil {
 		return err
@@ -436,7 +442,7 @@ func (m *Module) UnassignRole(_ context.Context, userID, role string) error {
 	return err
 }
 
-// UserRoles returns the roles directly assigned to userID.
+// UserRoles [Public]: returns the roles given directly to a user.
 func (m *Module) UserRoles(_ context.Context, userID string) ([]string, error) {
 	if err := m.ensureReady(); err != nil {
 		return nil, err
@@ -444,7 +450,7 @@ func (m *Module) UserRoles(_ context.Context, userID string) ([]string, error) {
 	return m.enforcer.GetRolesForUser(strings.TrimSpace(userID))
 }
 
-// RoleUsers returns the subjects/user IDs assigned to role.
+// RoleUsers [Public]: returns the user IDs that have a role.
 func (m *Module) RoleUsers(ctx context.Context, role string) ([]string, error) {
 	if err := m.ensureReady(); err != nil {
 		return nil, err
@@ -470,7 +476,7 @@ func (m *Module) RoleUsers(ctx context.Context, role string) ([]string, error) {
 	return users, nil
 }
 
-// RolePermissions returns direct permissions granted to a role.
+// RolePermissions [Public]: returns the direct permissions of a role.
 func (m *Module) RolePermissions(_ context.Context, role string) ([]Permission, error) {
 	if err := m.ensureReady(); err != nil {
 		return nil, err
@@ -482,7 +488,7 @@ func (m *Module) RolePermissions(_ context.Context, role string) ([]Permission, 
 	return policiesToPermissions(policies), nil
 }
 
-// UserPermissions returns all effective permissions for a user (including via roles).
+// UserPermissions [Public]: returns all permissions of a user, including from roles.
 func (m *Module) UserPermissions(_ context.Context, userID string) ([]Permission, error) {
 	if err := m.ensureReady(); err != nil {
 		return nil, err
@@ -494,7 +500,7 @@ func (m *Module) UserPermissions(_ context.Context, userID string) ([]Permission
 	return policiesToPermissions(policies), nil
 }
 
-// UsersWithRoles lists users from auth-api's users table along with their roles and permissions.
+// UsersWithRoles [Public]: returns all users with their roles and permissions.
 func (m *Module) UsersWithRoles(ctx context.Context) ([]UserSummary, error) {
 	if err := m.ensureReady(); err != nil {
 		return nil, err
@@ -525,7 +531,7 @@ func (m *Module) UsersWithRoles(ctx context.Context) ([]UserSummary, error) {
 	return summaries, nil
 }
 
-// Enforce checks whether subject is allowed to perform act on obj.
+// Enforce [Public]: checks a permission and returns errors.
 func (m *Module) Enforce(subject, obj, act string) (bool, error) {
 	if err := m.ensureReady(); err != nil {
 		return false, err
@@ -533,7 +539,7 @@ func (m *Module) Enforce(subject, obj, act string) (bool, error) {
 	return m.enforcer.Enforce(strings.TrimSpace(subject), strings.TrimSpace(obj), checkAction(act))
 }
 
-// Can checks whether subject has permission (obj, act), returning false on errors.
+// Can [Public]: checks a permission and returns false on errors.
 func (m *Module) Can(subject, obj, act string) bool {
 	allowed, err := m.Enforce(subject, obj, act)
 	return err == nil && allowed
@@ -545,9 +551,7 @@ func (m *Module) CanRead(subject, obj string) bool { return m.Can(subject, obj, 
 // Deprecated: use Can(sub, obj, ActEdit).
 func (m *Module) CanWrite(subject, obj string) bool { return m.Can(subject, obj, ActEdit) }
 
-// CanOwn:
-//
-//	perms.CanOwn(user.ID, post.AuthorID, "posts", authperm.ActEdit)
+// CanOwn [Public]: checks a permission, including as the owner of the item.
 func (m *Module) CanOwn(userID, ownerID, obj, act string) bool {
 	uid := strings.TrimSpace(userID)
 	if uid != "" && m.allowed(uid, true, obj, act) {
@@ -556,6 +560,7 @@ func (m *Module) CanOwn(userID, ownerID, obj, act string) bool {
 	return uid != "" && uid == strings.TrimSpace(ownerID) && m.Can(m.config.OwnerRole, obj, act)
 }
 
+// ensureReady [Private]: returns an error before Init.
 func (m *Module) ensureReady() error {
 	if m.enforcer == nil || m.store == nil {
 		return errors.New("perm: call Init before using Module")
@@ -563,6 +568,7 @@ func (m *Module) ensureReady() error {
 	return nil
 }
 
+// ensureRoleRecord [Private]: saves the role when it is missing.
 func (m *Module) ensureRoleRecord(ctx context.Context, role string) error {
 	records, err := m.store.ListRoleRecords(ctx)
 	if err != nil {
@@ -576,10 +582,12 @@ func (m *Module) ensureRoleRecord(ctx context.Context, role string) error {
 	return m.store.UpsertRole(ctx, role, "")
 }
 
+// normalizeName [Private]: cleans a role name.
 func normalizeName(s string) string {
 	return strings.TrimSpace(s)
 }
 
+// policiesToPermissions [Private]: converts Casbin rules to permissions.
 func policiesToPermissions(policies [][]string) []Permission {
 	perms := make([]Permission, 0, len(policies))
 	for _, p := range policies {
@@ -591,6 +599,7 @@ func policiesToPermissions(policies [][]string) []Permission {
 	return perms
 }
 
+// migrateActions [Private]: converts old read/write rules to the current actions.
 func (m *Module) migrateActions() error {
 	policies, err := m.enforcer.GetPolicy()
 	if err != nil {

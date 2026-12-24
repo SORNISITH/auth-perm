@@ -7,6 +7,7 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+// createRoleRequest [Private]: body of POST /roles.
 type createRoleRequest struct {
 	Name        string       `json:"name"`
 	Description string       `json:"description"`
@@ -14,23 +15,26 @@ type createRoleRequest struct {
 	Inherits    []string     `json:"inherits"`
 }
 
+// policyRequest [Private]: body of POST and DELETE /policies.
 type policyRequest struct {
 	Subject string `json:"subject"`
 	Object  string `json:"object"`
 	Action  string `json:"action"`
 }
 
+// assignRoleRequest [Private]: body of POST /users/:id/roles.
 type assignRoleRequest struct {
 	Role string `json:"role"`
 }
 
+// checkRequest [Private]: body of POST /check.
 type checkRequest struct {
 	Subject string `json:"subject"`
 	Object  string `json:"object"`
 	Action  string `json:"action"`
 }
 
-// RegisterRoutes mounts the permission management and inspection API under Config.Prefix.
+// RegisterRoutes [Public]: mounts the API and UI under Config.Prefix.
 func (m *Module) RegisterRoutes(router gin.IRouter) {
 	if router == nil {
 		return
@@ -63,6 +67,7 @@ func (m *Module) RegisterRoutes(router gin.IRouter) {
 	}
 }
 
+// handleMe [Route]: GET /api/perm/me
 func (m *Module) handleMe(c *gin.Context) {
 	user, ok := m.resolveUser(c)
 	if !ok {
@@ -97,6 +102,7 @@ func (m *Module) handleMe(c *gin.Context) {
 	})
 }
 
+// handleCheck [Route]: POST /api/perm/check
 func (m *Module) handleCheck(c *gin.Context) {
 	user, ok := m.resolveUser(c)
 	if !ok {
@@ -120,19 +126,15 @@ func (m *Module) handleCheck(c *gin.Context) {
 		}
 		subject = req.Subject
 	}
-	allowed, err := m.Enforce(subject, req.Object, req.Action)
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-		return
-	}
 	c.JSON(http.StatusOK, gin.H{
 		"subject": subject,
 		"object":  req.Object,
 		"action":  req.Action,
-		"allowed": allowed,
+		"allowed": m.allowed(subject, true, req.Object, req.Action),
 	})
 }
 
+// handleListRoles [Route]: GET /api/perm/roles
 func (m *Module) handleListRoles(c *gin.Context) {
 	roles, err := m.ListRoles(c.Request.Context())
 	if err != nil {
@@ -142,6 +144,7 @@ func (m *Module) handleListRoles(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"roles": roles})
 }
 
+// handleCreateRole [Route]: POST /api/perm/roles
 func (m *Module) handleCreateRole(c *gin.Context) {
 	var req createRoleRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -183,14 +186,23 @@ func (m *Module) handleCreateRole(c *gin.Context) {
 	})
 }
 
+// handleDeleteRole [Route]: DELETE /api/perm/roles/:role
 func (m *Module) handleDeleteRole(c *gin.Context) {
 	role := c.Param("role")
 	if normalizeName(role) == m.config.RootRole {
 		rootOnly(c, "root role is permanent")
 		return
 	}
-	if m.builtinRole(role) && !m.IsRoot(m.actorID(c)) {
-		rootOnly(c, "built-in role")
+	if actor := m.actorID(c); !m.IsRoot(actor) && (m.builtinRole(role) || m.outranks(actor, role)) {
+		rootOnly(c, "built-in or higher role")
+		return
+	}
+	// Refuses a user ID.
+	if _, err := m.users.FindUserByID(c.Request.Context(), role); err == nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "role not found: " + role})
+		return
+	}
+	if !m.roleExists(c, role) {
 		return
 	}
 	if err := m.DeleteRole(c.Request.Context(), role); err != nil {
@@ -200,6 +212,7 @@ func (m *Module) handleDeleteRole(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"deleted": normalizeName(role)})
 }
 
+// handleGrantPolicy [Route]: POST /api/perm/policies
 func (m *Module) handleGrantPolicy(c *gin.Context) {
 	var req policyRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -220,6 +233,7 @@ func (m *Module) handleGrantPolicy(c *gin.Context) {
 	c.JSON(http.StatusCreated, req)
 }
 
+// handleRevokePolicy [Route]: DELETE /api/perm/policies
 func (m *Module) handleRevokePolicy(c *gin.Context) {
 	var req policyRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -240,6 +254,7 @@ func (m *Module) handleRevokePolicy(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"revoked": req})
 }
 
+// handleListUsers [Route]: GET /api/perm/users
 func (m *Module) handleListUsers(c *gin.Context) {
 	users, err := m.UsersWithRoles(c.Request.Context())
 	if err != nil {
@@ -249,6 +264,7 @@ func (m *Module) handleListUsers(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"users": users})
 }
 
+// handleGetUserRoles [Route]: GET /api/perm/users/:id/roles
 func (m *Module) handleGetUserRoles(c *gin.Context) {
 	userID := c.Param("id")
 	if m.users != nil {
@@ -277,6 +293,7 @@ func (m *Module) handleGetUserRoles(c *gin.Context) {
 	})
 }
 
+// handleAssignUserRole [Route]: POST /api/perm/users/:id/roles
 func (m *Module) handleAssignUserRole(c *gin.Context) {
 	userID := c.Param("id")
 	var req assignRoleRequest
@@ -302,6 +319,7 @@ func (m *Module) handleAssignUserRole(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"user_id": userID, "roles": roles})
 }
 
+// handleUnassignUserRole [Route]: DELETE /api/perm/users/:id/roles/:role
 func (m *Module) handleUnassignUserRole(c *gin.Context) {
 	userID := c.Param("id")
 	role := c.Param("role")
@@ -316,6 +334,7 @@ func (m *Module) handleUnassignUserRole(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"user_id": userID, "roles": roles})
 }
 
+// policyAllowed [Private]: checks whether the signed-in user may change this permission.
 func (m *Module) policyAllowed(c *gin.Context, req policyRequest) bool {
 	actor := m.actorID(c)
 	if normalizeName(req.Subject) == m.config.RootRole && c.Request.Method == http.MethodDelete {
@@ -338,6 +357,7 @@ func (m *Module) policyAllowed(c *gin.Context, req policyRequest) bool {
 	return false
 }
 
+// userRoleAllowed [Private]: checks whether the signed-in user may give or remove this role.
 func (m *Module) userRoleAllowed(c *gin.Context, userID, role string) bool {
 	actor := m.actorID(c)
 	if c.Request.Method == http.MethodDelete && normalizeName(role) == m.config.RootRole && m.lastRoot(userID) {

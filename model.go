@@ -1,14 +1,10 @@
 // Package authperm:
 //
-//	perms := authperm.New(authperm.Config{Router: r, Auth: auth, DB: db, Dialect: dialect,
-//		Roles: authperm.StandardRoles(), DefaultRole: authperm.RoleUser, GuestRole: authperm.RoleGuest,
-//		Admins: []string{"root@x.com"}, AdminRole: authperm.RoleRoot})
-//	r.Use(perms.KeepAdmins())
+//	perms := authperm.New(authperm.Config{Router: r, Auth: auth, DB: db, Dialect: dialect, Roles: authperm.StandardRoles()})
 //	err := perms.Init()
 //	r.GET("/api/posts", perms.RequireAccess("posts"), h)
-//	r.PUT("/api/posts/:id", perms.RequireOwner("posts", ownerOf), h)
 //
-// Routes: /api/perm/me /check /roles /policies /users /users/:id/roles
+// Routes: /api/perm/me /check /roles /policies /users /users/:id/roles /ui
 // Custom: Config{Roles, DefaultRole, GuestRole, OwnerRole, Prefix, ModelText, Users, OnUnauthorized, OnForbidden}
 package authperm
 
@@ -18,8 +14,7 @@ import (
 	"strings"
 )
 
-// Dialect identifies the SQL database backend. It aliases string so modules
-// sharing a database connection can pass the selected dialect directly.
+// Dialect [Public]: SQL database type.
 type Dialect = string
 
 const (
@@ -28,8 +23,7 @@ const (
 	PostgreSQL Dialect = "postgres"
 )
 
-// DefaultModelText is the built-in Casbin RBAC model supporting role hierarchy,
-// keyMatch2 path matching, and wildcard object/action policies.
+// DefaultModelText [Public]: default Casbin model.
 const DefaultModelText = `
 [request_definition]
 r = sub, obj, act
@@ -53,13 +47,13 @@ var (
 	ErrInvalidInput = errors.New("perm: invalid input")
 )
 
-// Permission pairs a resource/object with an allowed action (e.g. read, write).
+// Permission [Public]: an object and an allowed action.
 type Permission struct {
 	Object string `json:"object"`
 	Action string `json:"action"`
 }
 
-// Role represents a named role, its description, and its granted permissions.
+// Role [Public]: a role with its permissions.
 type Role struct {
 	Name        string       `json:"name"`
 	Description string       `json:"description,omitempty"`
@@ -68,21 +62,21 @@ type Role struct {
 	Inherits []string `json:"inherits,omitempty"`
 }
 
-// User represents the non-sensitive user identity resolved from auth-api or its users table.
+// User [Public]: a signed-in user.
 type User struct {
 	ID       string `json:"id"`
 	Email    string `json:"email"`
 	Username string `json:"username"`
 }
 
-// UserSummary combines an auth user with their assigned roles and effective permissions.
+// UserSummary [Public]: a user with their roles and permissions.
 type UserSummary struct {
 	User
 	Roles       []string     `json:"roles"`
 	Permissions []Permission `json:"permissions,omitempty"`
 }
 
-// ParseDialect normalizes a database dialect name. Empty defaults to SQLite.
+// ParseDialect [Public]: checks a dialect name, empty means SQLite.
 func ParseDialect(raw string) (Dialect, error) {
 	switch strings.ToLower(strings.TrimSpace(raw)) {
 	case "", "sqlite", "sqlite3":

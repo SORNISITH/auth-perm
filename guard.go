@@ -7,7 +7,7 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// IsRoot: perms.IsRoot(user.ID)
+// IsRoot [Public]: reports whether a user has the root role.
 func (m *Module) IsRoot(userID string) bool {
 	if m.enforcer == nil || strings.TrimSpace(userID) == "" {
 		return false
@@ -24,11 +24,13 @@ func (m *Module) IsRoot(userID string) bool {
 	return false
 }
 
+// protectedRole [Private]: reports whether the role is root or admin.
 func (m *Module) protectedRole(name string) bool {
 	name = normalizeName(name)
 	return name == m.config.RootRole || name == RoleAdmin
 }
 
+// builtinRole [Private]: reports whether the role is built in.
 func (m *Module) builtinRole(name string) bool {
 	name = normalizeName(name)
 	if m.protectedRole(name) {
@@ -42,11 +44,13 @@ func (m *Module) builtinRole(name string) bool {
 	return false
 }
 
+// actorID [Private]: returns the ID of the signed-in user.
 func (m *Module) actorID(c *gin.Context) string {
 	user, _ := CurrentUser(c)
 	return user.ID
 }
 
+// grantable [Private]: reports whether the actor may give this permission.
 func (m *Module) grantable(actor, obj, act string) bool {
 	for _, a := range expandAction(act) {
 		if a == ActAll || a == ActManage || !m.allowed(actor, true, obj, a) {
@@ -56,10 +60,12 @@ func (m *Module) grantable(actor, obj, act string) bool {
 	return true
 }
 
+// rootOnly [Private]: replies 403 with a root-only error.
 func rootOnly(c *gin.Context, reason string) {
 	c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"allowed": false, "error": "root only: " + reason})
 }
 
+// builtinRoles [Private]: returns the built-in role names.
 func (m *Module) builtinRoles() []string {
 	seen := map[string]bool{}
 	var out []string

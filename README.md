@@ -56,6 +56,61 @@ func ownerOf(c *gin.Context) (string, error) { return db.PostAuthorID(c.Param("i
 | `DisableUI` | `bool` | `false` |
 | `UserAdmin` | `authapi.UserAdmin` | `Auth` if it implements it (auth-api does) |
 
+## Custom
+
+```go
+roles := append(authperm.StandardRoles(),
+	authperm.Role{Name: "editor", Inherits: []string{authperm.RoleUser},
+		Permissions: []authperm.Permission{{Object: "posts", Action: authperm.ActEdit}}},
+)
+
+perms.CanOwn(user.ID, post.AuthorID, "posts", authperm.ActEdit) // in handlers / services
+perms.Require("posts", authperm.ActDelete)
+perms.RequireRole(authperm.RoleAdmin)
+perms.Grant(ctx, authperm.RoleUser, "comments", authperm.ActEdit)
+```
+
+## API
+
+- `authperm.New(config Config) *Module`
+- `(m *Module) Init() error` / `InitContext(ctx) error`
+- `authperm.StandardRoles() []Role`
+- `(m *Module) Seed(ctx, roles ...Role) error`
+- `(m *Module) KeepAdmins() gin.HandlerFunc`
+- `(m *Module) UIHandler() gin.HandlerFunc`
+- `(m *Module) IsRoot(userID string) bool`
+- `(m *Module) AddRole` / `DeleteRole` / `ListRoles`
+- `(m *Module) Grant(ctx, subject, obj, act)` / `Revoke`
+- `(m *Module) AssignRole(ctx, userID, role)` / `AssignRoleByEmail` / `UnassignRole`
+- `(m *Module) UserRoles` / `RoleUsers` / `UserPermissions` / `RolePermissions` / `UsersWithRoles`
+- `(m *Module) Can(sub, obj, act) bool` / `CanOwn(userID, ownerID, obj, act) bool` / `Enforce`
+- `(m *Module) Require` / `RequireAccess` / `RequireOwner` / `RequireRoute` / `RequireAny` / `RequireAll` / `RequireRole`
+- `authperm.CurrentUser(c *gin.Context) (User, bool)`
+- `(m *Module) Enforcer() *casbin.SyncedEnforcer`
+
+## Endpoints
+
+Under `Prefix` (default `/api/perm`):
+
+| Method | Path | Needs |
+| --- | --- | --- |
+| `GET` | `/ui` | page (UI checks access) |
+| `GET` | `/ui/perm-manager.js` | component |
+| `GET` | `/me` | login |
+| `POST` | `/check` | login |
+| `GET` | `/roles` | `perm:manage` |
+| `POST` | `/roles` | `perm:manage` |
+| `DELETE` | `/roles/:role` | `perm:manage` |
+| `POST` / `DELETE` | `/policies` | `perm:manage` |
+| `GET` | `/users` | `perm:manage` |
+| `GET` | `/users/:id/roles` | `perm:manage` |
+| `POST` | `/users/:id/roles` | `perm:manage` |
+| `DELETE` | `/users/:id/roles/:role` | `perm:manage` |
+| `POST` | `/users` | `perm:manage` + `UserAdmin` |
+| `PATCH` | `/users/:id` | `perm:manage` + `UserAdmin` |
+| `PUT` | `/users/:id/password` | `perm:manage` + `UserAdmin` |
+| `DELETE` | `/users/:id` | `perm:manage` + `UserAdmin` |
+
 ## Standard roles
 
 | role | view | create | edit | delete | manage roles |
@@ -355,58 +410,3 @@ api -X POST localhost:7273/api/perm/check -d '{"subject":"'$USER_ID'","object":"
 // Config{DefaultRole: authperm.RoleUser}                 -> all logged-in users, no DB write
 // Config{Admins: []string{"a@x.com"}, AdminRole: "root"} + router.Use(perms.KeepAdmins())
 ```
-
-## Custom
-
-```go
-roles := append(authperm.StandardRoles(),
-	authperm.Role{Name: "editor", Inherits: []string{authperm.RoleUser},
-		Permissions: []authperm.Permission{{Object: "posts", Action: authperm.ActEdit}}},
-)
-
-perms.CanOwn(user.ID, post.AuthorID, "posts", authperm.ActEdit) // in handlers / services
-perms.Require("posts", authperm.ActDelete)
-perms.RequireRole(authperm.RoleAdmin)
-perms.Grant(ctx, authperm.RoleUser, "comments", authperm.ActEdit)
-```
-
-## API
-
-- `authperm.New(config Config) *Module`
-- `(m *Module) Init() error` / `InitContext(ctx) error`
-- `authperm.StandardRoles() []Role`
-- `(m *Module) Seed(ctx, roles ...Role) error`
-- `(m *Module) KeepAdmins() gin.HandlerFunc`
-- `(m *Module) UIHandler() gin.HandlerFunc`
-- `(m *Module) IsRoot(userID string) bool`
-- `(m *Module) AddRole` / `DeleteRole` / `ListRoles`
-- `(m *Module) Grant(ctx, subject, obj, act)` / `Revoke`
-- `(m *Module) AssignRole(ctx, userID, role)` / `AssignRoleByEmail` / `UnassignRole`
-- `(m *Module) UserRoles` / `RoleUsers` / `UserPermissions` / `RolePermissions` / `UsersWithRoles`
-- `(m *Module) Can(sub, obj, act) bool` / `CanOwn(userID, ownerID, obj, act) bool` / `Enforce`
-- `(m *Module) Require` / `RequireAccess` / `RequireOwner` / `RequireRoute` / `RequireAny` / `RequireAll` / `RequireRole`
-- `authperm.CurrentUser(c *gin.Context) (User, bool)`
-- `(m *Module) Enforcer() *casbin.SyncedEnforcer`
-
-## Endpoints
-
-Under `Prefix` (default `/api/perm`):
-
-| Method | Path | Needs |
-| --- | --- | --- |
-| `GET` | `/ui` | page (UI checks access) |
-| `GET` | `/ui/perm-manager.js` | component |
-| `GET` | `/me` | login |
-| `POST` | `/check` | login |
-| `GET` | `/roles` | `perm:manage` |
-| `POST` | `/roles` | `perm:manage` |
-| `DELETE` | `/roles/:role` | `perm:manage` |
-| `POST` / `DELETE` | `/policies` | `perm:manage` |
-| `GET` | `/users` | `perm:manage` |
-| `GET` | `/users/:id/roles` | `perm:manage` |
-| `POST` | `/users/:id/roles` | `perm:manage` |
-| `DELETE` | `/users/:id/roles/:role` | `perm:manage` |
-| `POST` | `/users` | `perm:manage` + `UserAdmin` |
-| `PATCH` | `/users/:id` | `perm:manage` + `UserAdmin` |
-| `PUT` | `/users/:id/password` | `perm:manage` + `UserAdmin` |
-| `DELETE` | `/users/:id` | `perm:manage` + `UserAdmin` |

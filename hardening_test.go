@@ -79,6 +79,10 @@ func TestAdminCannotReachRoot(t *testing.T) {
 		{"a1", "POST", "/api/perm/roles", `{"name":"x","inherits":["super"]}`, 403},
 		{"a1", "PUT", "/api/perm/users/s1/password", `{"password":"password1"}`, 403},
 		{"r1", "POST", "/api/perm/users/u1/roles", `{"role":"super"}`, 200},
+		{"a1", "DELETE", "/api/perm/roles/r1", "", 403},
+		{"a1", "DELETE", "/api/perm/roles/super", "", 403},
+		{"r1", "DELETE", "/api/perm/roles/missing", "", 400},
+		{"r1", "DELETE", "/api/perm/users/r1/roles/root", "", 403},
 		{"a1", "POST", "/api/perm/users/u1/roles", `{"role":"edittor"}`, 400},
 		{"a1", "POST", "/api/perm/users", `{"email":"n@x.com","username":"new","password":"password1","roles":["edittor"]}`, 400},
 		{"a1", "PATCH", "/api/perm/users/a1", `{"email":"Root@x.com","username":"me"}`, 403},
@@ -92,5 +96,42 @@ func TestAdminCannotReachRoot(t *testing.T) {
 		if w.Code != c.want {
 			t.Errorf("%s %s %s %s = %d, want %d (%s)", c.user, c.method, c.path, c.body, w.Code, c.want, w.Body)
 		}
+	}
+}
+
+func TestRoleRoutesMatchRealAccess(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	ctx := context.Background()
+	store := sqlstore.New(sqlstore.Config{Dialect: sqlstore.SQLite, DSN: filepath.Join(t.TempDir(), "c.db")})
+	if err := store.Init(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	r := gin.New()
+	p := authperm.New(authperm.Config{Router: r, Auth: headerAuth{}, DB: store.DB, Roles: authperm.StandardRoles(), DefaultRole: authperm.RoleUser})
+	if err := p.Init(); err != nil {
+		t.Fatal(err)
+	}
+	do := func(user, method, path, body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		req.Header.Set("X-User", user)
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		return w
+	}
+	for action, want := range map[string]string{"view": `"allowed":true`, "delete": `"allowed":false`} {
+		if w := do("u1", "POST", "/api/perm/check", `{"object":"posts","action":"`+action+`"}`); !strings.Contains(w.Body.String(), want) {
+			t.Errorf("check %s = %s", action, w.Body)
+		}
+	}
+
+	user, err := store.CreateUser(ctx, "solo@x.com", "solo", []byte("hash"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = p.AssignRole(ctx, user.ID, authperm.RoleRoot)
+	_ = p.Grant(ctx, user.ID, "reports", "view")
+	if w := do(user.ID, "DELETE", "/api/perm/roles/"+user.ID, ""); w.Code != 400 || !p.IsRoot(user.ID) {
+		t.Errorf("user deleted as a role: %d, still root %v", w.Code, p.IsRoot(user.ID))
 	}
 }

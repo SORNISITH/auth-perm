@@ -19,20 +19,7 @@ const (
 	RoleOwner = "owner" // dynamic: applies only when user owns the resource, never assign
 )
 
-// StandardRoles:
-//
-//	perms := authperm.New(authperm.Config{Roles: authperm.StandardRoles(), DefaultRole: authperm.RoleUser, GuestRole: authperm.RoleGuest})
-//
-// root   *:*
-// admin  *:view,create,edit,delete  perm:manage
-// user   *:view,create              (edit/delete own via owner)
-// owner  *:view,edit,delete         (RequireOwner / CanOwn)
-// guest  *:view                     (not logged in, Config.GuestRole)
-//
-// Custom:
-//
-//	roles := append(authperm.StandardRoles(), authperm.Role{Name: "editor", Inherits: []string{authperm.RoleUser},
-//		Permissions: []authperm.Permission{{Object: "posts", Action: authperm.ActEdit}}})
+// StandardRoles [Public]: returns the root, admin, owner, user and guest roles.
 func StandardRoles() []Role {
 	on := func(obj string, acts ...string) []Permission {
 		out := make([]Permission, 0, len(acts))
@@ -51,6 +38,7 @@ func StandardRoles() []Role {
 	}
 }
 
+// expandAction [Private]: converts an old action to one or more current actions.
 func expandAction(act string) []string {
 	switch strings.ToLower(strings.TrimSpace(act)) {
 	case "read":
@@ -62,6 +50,7 @@ func expandAction(act string) []string {
 	}
 }
 
+// checkAction [Private]: converts an old action to one current action.
 func checkAction(act string) string {
 	switch strings.ToLower(strings.TrimSpace(act)) {
 	case "read":

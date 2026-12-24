@@ -10,28 +10,28 @@ import (
 	authapi "github.com/SORNISITH/auth-api"
 )
 
-// UserDirectory reads user records from auth-api's store or database table.
+// UserDirectory [Interface]: finds users.
 type UserDirectory interface {
 	FindUserByID(ctx context.Context, id string) (User, error)
 	FindUserByEmail(ctx context.Context, email string) (User, error)
 	ListUsers(ctx context.Context) ([]User, error)
 }
 
-// AuthUserStore matches the user lookup/listing methods exposed by auth-api's sqlstore.Store.
+// AuthUserStore [Interface]: user lookup methods of an auth-api store.
 type AuthUserStore interface {
 	FindUserByID(ctx context.Context, id string) (authapi.User, error)
 	FindUserByEmail(ctx context.Context, email string) (authapi.User, error)
 	ListUsers(ctx context.Context) ([]authapi.User, error)
 }
 
-// SQLUserDirectory reads user accounts directly from auth-api's SQL users table.
+// SQLUserDirectory [Public]: finds users in the auth-api users table.
 type SQLUserDirectory struct {
 	DB      *sql.DB
 	Dialect Dialect
 	Table   string
 }
 
-// NewSQLUserDirectory creates a UserDirectory backed by auth-api's SQL table (default "auth_users").
+// NewSQLUserDirectory [Public]: creates a SQL user directory.
 func NewSQLUserDirectory(db *sql.DB, dialect Dialect, table string) (*SQLUserDirectory, error) {
 	if db == nil {
 		return nil, errors.New("perm: DB is required for SQLUserDirectory")
@@ -53,7 +53,7 @@ func NewSQLUserDirectory(db *sql.DB, dialect Dialect, table string) (*SQLUserDir
 	}, nil
 }
 
-// FindUserByID looks up a user by ID in auth-api's users table.
+// FindUserByID [Public]: returns the user with this ID.
 func (d *SQLUserDirectory) FindUserByID(ctx context.Context, id string) (User, error) {
 	query := fmt.Sprintf("SELECT id, email, username FROM %s WHERE id = %s", d.Table, bindParam(d.Dialect, 1))
 	var user User
@@ -64,7 +64,7 @@ func (d *SQLUserDirectory) FindUserByID(ctx context.Context, id string) (User, e
 	return user, err
 }
 
-// FindUserByEmail looks up a user by email in auth-api's users table.
+// FindUserByEmail [Public]: returns the user with this email.
 func (d *SQLUserDirectory) FindUserByEmail(ctx context.Context, email string) (User, error) {
 	normalized := strings.ToLower(strings.TrimSpace(email))
 	query := fmt.Sprintf("SELECT id, email, username FROM %s WHERE email = %s", d.Table, bindParam(d.Dialect, 1))
@@ -76,7 +76,7 @@ func (d *SQLUserDirectory) FindUserByEmail(ctx context.Context, email string) (U
 	return user, err
 }
 
-// ListUsers returns all users in auth-api's users table ordered by email.
+// ListUsers [Public]: returns all users.
 func (d *SQLUserDirectory) ListUsers(ctx context.Context) ([]User, error) {
 	query := fmt.Sprintf("SELECT id, email, username FROM %s ORDER BY email ASC", d.Table)
 	rows, err := d.DB.QueryContext(ctx, query)
@@ -96,11 +96,12 @@ func (d *SQLUserDirectory) ListUsers(ctx context.Context) ([]User, error) {
 	return users, rows.Err()
 }
 
+// authStoreAdapter [Private]: turns an auth-api store into a UserDirectory.
 type authStoreAdapter struct {
 	store AuthUserStore
 }
 
-// NewAuthStoreDirectory adapts an auth-api store (such as sqlstore.Store) to UserDirectory.
+// NewAuthStoreDirectory [Public]: creates a UserDirectory from an auth-api store.
 func NewAuthStoreDirectory(store AuthUserStore) UserDirectory {
 	if store == nil {
 		return nil
@@ -108,6 +109,7 @@ func NewAuthStoreDirectory(store AuthUserStore) UserDirectory {
 	return &authStoreAdapter{store: store}
 }
 
+// FindUserByID [Public]: returns the user with this ID.
 func (a *authStoreAdapter) FindUserByID(ctx context.Context, id string) (User, error) {
 	u, err := a.store.FindUserByID(ctx, id)
 	if errors.Is(err, authapi.ErrUserNotFound) {
@@ -119,6 +121,7 @@ func (a *authStoreAdapter) FindUserByID(ctx context.Context, id string) (User, e
 	return User{ID: u.ID, Email: u.Email, Username: u.Username}, nil
 }
 
+// FindUserByEmail [Public]: returns the user with this email.
 func (a *authStoreAdapter) FindUserByEmail(ctx context.Context, email string) (User, error) {
 	u, err := a.store.FindUserByEmail(ctx, strings.ToLower(strings.TrimSpace(email)))
 	if errors.Is(err, authapi.ErrUserNotFound) {
@@ -130,6 +133,7 @@ func (a *authStoreAdapter) FindUserByEmail(ctx context.Context, email string) (U
 	return User{ID: u.ID, Email: u.Email, Username: u.Username}, nil
 }
 
+// ListUsers [Public]: returns all users.
 func (a *authStoreAdapter) ListUsers(ctx context.Context) ([]User, error) {
 	raw, err := a.store.ListUsers(ctx)
 	if err != nil {
