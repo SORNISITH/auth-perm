@@ -194,6 +194,8 @@ func (m *Module) InitContext(ctx context.Context) error {
 		if c.LoginURL == "" {
 			c.LoginURL = am.Routes.LoginPage
 		}
+		// Blocks sign-up with an email from Admins.
+		am.AdminEmails = append(slices.Clone(am.AdminEmails), c.Admins...)
 	}
 	if c.UserAdmin == nil {
 		if ua, ok := c.Auth.(authapi.UserAdmin); ok {

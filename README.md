@@ -21,6 +21,8 @@ if err := perms.Init(); err != nil {
 	log.Fatal(err)
 }
 
+_, err := auth.AdminCreateUser(ctx, "root@example.com", "root", password) // once: this email cannot sign up
+
 router.GET("/api/posts", perms.RequireAccess("posts"), list)     // view
 router.POST("/api/posts", perms.RequireAccess("posts"), create)  // create
 router.PUT("/api/posts/:id", perms.RequireOwner("posts", ownerOf), edit)
@@ -42,7 +44,7 @@ func ownerOf(c *gin.Context) (string, error) { return db.PostAuthorID(c.Param("i
 | `DefaultRole` | `string` | `""` (`RoleUser` -> all logged-in users) |
 | `GuestRole` | `string` | `""` -> 401 when not logged in |
 | `OwnerRole` | `string` | `"owner"` |
-| `Admins` | `[]string` | emails -> `AdminRole` |
+| `Admins` | `[]string` | emails -> `AdminRole`; cannot sign up with `auth-api`, create with `AdminCreateUser`; with your own `Auth`, block their sign-up yourself |
 | `AdminRole` | `string` | `"admin"` |
 | `Prefix` | `string` | `"/api/perm"` |
 | `DisableRoutes` | `bool` | `false` |

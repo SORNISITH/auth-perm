@@ -135,3 +135,59 @@ func TestRoleRoutesMatchRealAccess(t *testing.T) {
 		t.Errorf("user deleted as a role: %d, still root %v", w.Code, p.IsRoot(user.ID))
 	}
 }
+
+func TestAdminsCannotSignUp(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	store := sqlstore.New(sqlstore.Config{Dialect: sqlstore.SQLite, DSN: filepath.Join(t.TempDir(), "a.db")})
+	r := gin.New()
+	auth := authapi.New(authapi.Config{Router: r, Database: store, SessionKey: []byte(strings.Repeat("k", 32))})
+	if err := auth.Init(); err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	p := authperm.New(authperm.Config{Auth: auth, DB: store.DB, Dialect: authperm.SQLite, Admins: []string{"Root@example.com"}})
+	if err := p.Init(); err != nil {
+		t.Fatal(err)
+	}
+	for email, want := range map[string]int{"root@example.com": 409, "ann@example.com": 303} {
+		req := httptest.NewRequest("POST", "/api/register", strings.NewReader("email="+email+"&username=someone&password=password1"))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		if w.Code != want {
+			t.Errorf("sign-up with %s = %d, want %d", email, w.Code, want)
+		}
+	}
+}
+
+func TestEmailChangeKeepsSession(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	store := sqlstore.New(sqlstore.Config{Dialect: sqlstore.SQLite, DSN: filepath.Join(t.TempDir(), "e.db")})
+	r := gin.New()
+	auth := authapi.New(authapi.Config{Router: r, Database: store, SessionKey: []byte(strings.Repeat("k", 32))})
+	if err := auth.Init(); err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	r.GET("/api/me", auth.RequireAuth(), func(c *gin.Context) { user, _ := authapi.CurrentUser(c); c.String(200, user.Email) })
+	req := httptest.NewRequest("POST", "/api/register", strings.NewReader("email=a@example.com&username=ann&password=password1"))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	login := httptest.NewRecorder()
+	r.ServeHTTP(login, req)
+	user, err := store.FindUserByEmail(context.Background(), "a@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := auth.AdminUpdateUser(context.Background(), user.ID, "b@example.com", "ann"); err != nil {
+		t.Fatal(err)
+	}
+	me := httptest.NewRequest("GET", "/api/me", nil)
+	for _, cookie := range login.Result().Cookies() {
+		me.AddCookie(cookie)
+	}
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, me)
+	if w.Code != 200 || w.Body.String() != "b@example.com" {
+		t.Fatalf("after email change: %d %s", w.Code, w.Body)
+	}
+}
