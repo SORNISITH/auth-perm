@@ -191,3 +191,31 @@ func TestEmailChangeKeepsSession(t *testing.T) {
 		t.Fatalf("after email change: %d %s", w.Code, w.Body)
 	}
 }
+
+func TestLastRootCannotDeleteAccount(t *testing.T) {
+	store := sqlstore.New(sqlstore.Config{Dialect: sqlstore.SQLite, DSN: filepath.Join(t.TempDir(), "d.db")})
+	auth := authapi.New(authapi.Config{Router: gin.New(), Database: store, SessionKey: []byte(strings.Repeat("k", 32)), EnableAccount: true})
+	if err := auth.Init(); err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	p := authperm.New(authperm.Config{Auth: auth, DB: store.DB, Dialect: authperm.SQLite, Roles: authperm.StandardRoles()})
+	if err := p.Init(); err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	for _, id := range []string{"ann", "bob"} {
+		if err := p.AssignRole(ctx, id, authperm.RoleRoot); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := auth.OnDelete(ctx, authapi.User{ID: "ann"}); err != nil {
+		t.Fatal(err)
+	}
+	if roles, _ := p.UserRoles(ctx, "ann"); len(roles) != 0 {
+		t.Fatal("roles left", roles)
+	}
+	if auth.OnDelete(ctx, authapi.User{ID: "bob"}) == nil {
+		t.Fatal("the last root can delete the account")
+	}
+}

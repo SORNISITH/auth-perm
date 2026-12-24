@@ -157,7 +157,7 @@ authperm.Config{UI: myPage}      // implements authperm.Frontend
 authperm.Config{DisableUI: true} // no page
 ```
 
-Root only: root/admin roles, built-in roles, admin/root users, `manage` / `*` grants. `root` role is permanent. Nobody deletes self or the last root.
+Root only: root/admin roles, built-in roles, admin/root users, `manage` / `*` grants. `root` role is permanent. The API never deletes self or the last root; `authapi.Config{EnableAccount: true}` lets a user delete the own account, but not the last root.
 
 | Who | Users | Roles |
 | --- | --- | --- |

@@ -196,6 +196,7 @@ func (m *Module) InitContext(ctx context.Context) error {
 		}
 		// Blocks sign-up with an email from Admins.
 		am.AdminEmails = append(slices.Clone(am.AdminEmails), c.Admins...)
+		am.OnDelete = m.onDelete(am.OnDelete)
 	}
 	if c.UserAdmin == nil {
 		if ua, ok := c.Auth.(authapi.UserAdmin); ok {

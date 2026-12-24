@@ -228,3 +228,19 @@ func userError(c *gin.Context, err error) {
 	}
 	c.JSON(status, gin.H{"error": err.Error()})
 }
+
+// onDelete [Private]: keeps the last root and removes the roles when a user deletes the account.
+func (m *Module) onDelete(next func(context.Context, authapi.User) error) func(context.Context, authapi.User) error {
+	return func(ctx context.Context, user authapi.User) error {
+		if m.lastRoot(user.ID) {
+			return authapi.DeleteRefused("You are the only root user. Make another user root first.")
+		}
+		if next != nil {
+			if err := next(ctx, user); err != nil {
+				return err
+			}
+		}
+		_, err := m.enforcer.DeleteUser(user.ID)
+		return err
+	}
+}
