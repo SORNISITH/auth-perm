@@ -1,4 +1,6 @@
-# auth-perm
+# auth-perm: Roles and permissions for Go
+
+Decides who may view, create, edit or delete what in a Gin app. It has ready roles (root, admin, user, guest), lets users manage their own items, and includes a web page to manage users and roles. Works with `auth-api`.
 
 ## Configuration
 
@@ -70,6 +72,14 @@ perms.RequireRole(authperm.RoleAdmin)
 perms.Grant(ctx, authperm.RoleUser, "comments", authperm.ActEdit)
 ```
 
+Other routers (Gin is recommended):
+
+```go
+mux.Handle("/posts/", authapi.Wrap(h, auth.RequireAuth(), perms.Require("posts", authperm.ActEdit)))
+```
+
+- `RequireOwner` in `Wrap`: `c.Param` is empty, read the ID from `c.Request`, for example `c.Request.PathValue("id")`.
+
 ## API
 
 - `authperm.New(config Config) *Module`
@@ -86,6 +96,7 @@ perms.Grant(ctx, authperm.RoleUser, "comments", authperm.ActEdit)
 - `(m *Module) Can(sub, obj, act) bool` / `CanOwn(userID, ownerID, obj, act) bool` / `Enforce`
 - `(m *Module) Require` / `RequireAccess` / `RequireOwner` / `RequireRoute` / `RequireAny` / `RequireAll` / `RequireRole`
 - `authperm.CurrentUser(c *gin.Context) (User, bool)`
+- `authperm.Authorizer` interface: `Require(obj, act string) gin.HandlerFunc`; use it in your module, so any permission module fits
 - `(m *Module) Enforcer() *casbin.SyncedEnforcer`
 
 ## Endpoints
@@ -188,7 +199,7 @@ commentOwner := func(c *gin.Context) (string, error) { return db.CommentAuthorID
 Assign:
 
 ```go
-perms.AssignRoleByEmail(ctx, "ann@x.com", "editor")
+perms.AssignRoleByEmail(ctx, "ann@example.com", "editor")
 // more: ## Manage roles & permissions
 ```
 
@@ -297,13 +308,13 @@ Go: `ctx := c.Request.Context()` (or `context.Background()`). HTTP: `/api/perm/*
 ```bash
 api() { curl -s -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" "$@"; }
 TOKEN=$(curl -s -H "Accept: application/json" -d "email=root@example.com&password=..." localhost:7273/auth/api/login | jq -r .token)
-USER_ID=$(api localhost:7273/api/perm/users | jq -r '.users[] | select(.email=="ann@x.com") | .id')
+USER_ID=$(api localhost:7273/api/perm/users | jq -r '.users[] | select(.email=="ann@example.com") | .id')
 ```
 
 ### Assign role to user
 
 ```go
-perms.AssignRoleByEmail(ctx, "ann@x.com", "editor")
+perms.AssignRoleByEmail(ctx, "ann@example.com", "editor")
 perms.AssignRole(ctx, userID, "editor")
 ```
 ```bash
@@ -335,13 +346,13 @@ api localhost:7273/api/perm/users/$USER_ID/roles
 ### Add / edit / delete user
 
 ```bash
-api -X POST localhost:7273/api/perm/users -d '{"email":"ann@x.com","username":"ann","password":"secret123","roles":["editor"]}'
-api -X PATCH localhost:7273/api/perm/users/$USER_ID -d '{"email":"ann@y.com","username":"ann"}'
+api -X POST localhost:7273/api/perm/users -d '{"email":"ann@example.com","username":"ann","password":"secret123","roles":["editor"]}'
+api -X PATCH localhost:7273/api/perm/users/$USER_ID -d '{"email":"ann@example.com","username":"ann"}'
 api -X PUT localhost:7273/api/perm/users/$USER_ID/password -d '{"password":"newsecret1"}' # signs user out
 api -X DELETE localhost:7273/api/perm/users/$USER_ID                                     # also removes roles
 ```
 ```go
-u, _ := auth.AdminCreateUser(ctx, "ann@x.com", "ann", "secret123")
+u, _ := auth.AdminCreateUser(ctx, "ann@example.com", "ann", "secret123")
 _ = perms.AssignRole(ctx, u.ID, "editor")
 ```
 
@@ -408,5 +419,5 @@ api -X POST localhost:7273/api/perm/check -d '{"subject":"'$USER_ID'","object":"
 
 ```go
 // Config{DefaultRole: authperm.RoleUser}                 -> all logged-in users, no DB write
-// Config{Admins: []string{"a@x.com"}, AdminRole: "root"} + router.Use(perms.KeepAdmins())
+// Config{Admins: []string{"a@example.com"}, AdminRole: "root"} + router.Use(perms.KeepAdmins())
 ```

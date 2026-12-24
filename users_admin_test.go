@@ -54,7 +54,7 @@ func TestUserAdminRoutes(t *testing.T) {
 	r := gin.New()
 	users := &memUsers{users: map[string]authapi.User{}}
 	for _, id := range []string{"r1", "a1", "a2", "u1"} {
-		users.users[id] = authapi.User{ID: id, Email: id + "@x.com", Username: id}
+		users.users[id] = authapi.User{ID: id, Email: id + "@example.com", Username: id}
 	}
 	p := authperm.New(authperm.Config{
 		Router: r, Auth: headerAuth{}, UserAdmin: users, Dialect: authperm.SQLite,
@@ -73,25 +73,25 @@ func TestUserAdminRoutes(t *testing.T) {
 		user, method, path, body string
 		want                     int
 	}{
-		{"a1", "POST", "/api/perm/users", `{"email":"new@x.com","username":"new","password":"password1","roles":["user"]}`, 201},
-		{"a1", "POST", "/api/perm/users", `{"email":"new@x.com","username":"dup","password":"password1"}`, 409},
-		{"a1", "POST", "/api/perm/users", `{"email":"bad@x.com","username":"bad","password":"short"}`, 400},
-		{"a1", "POST", "/api/perm/users", `{"email":"boss@x.com","username":"boss","password":"password1","roles":["admin"]}`, 403},
-		{"a1", "PATCH", "/api/perm/users/u1", `{"email":"u1b@x.com","username":"u1b"}`, 200},
-		{"a1", "PATCH", "/api/perm/users/a1", `{"email":"me@x.com","username":"me"}`, 200},
-		{"a1", "PATCH", "/api/perm/users/a2", `{"email":"a2b@x.com","username":"a2b"}`, 403},
-		{"a1", "PATCH", "/api/perm/users/r1", `{"email":"r@x.com","username":"r"}`, 403},
+		{"a1", "POST", "/api/perm/users", `{"email":"new@example.com","username":"new","password":"password1","roles":["user"]}`, 201},
+		{"a1", "POST", "/api/perm/users", `{"email":"new@example.com","username":"dup","password":"password1"}`, 409},
+		{"a1", "POST", "/api/perm/users", `{"email":"bad@example.com","username":"bad","password":"short"}`, 400},
+		{"a1", "POST", "/api/perm/users", `{"email":"boss@example.com","username":"boss","password":"password1","roles":["admin"]}`, 403},
+		{"a1", "PATCH", "/api/perm/users/u1", `{"email":"u1b@example.com","username":"u1b"}`, 200},
+		{"a1", "PATCH", "/api/perm/users/a1", `{"email":"me@example.com","username":"me"}`, 200},
+		{"a1", "PATCH", "/api/perm/users/a2", `{"email":"a2b@example.com","username":"a2b"}`, 403},
+		{"a1", "PATCH", "/api/perm/users/r1", `{"email":"r@example.com","username":"r"}`, 403},
 		{"a1", "PUT", "/api/perm/users/r1/password", `{"password":"password1"}`, 403},
 		{"a1", "PUT", "/api/perm/users/u1/password", `{"password":"password1"}`, 200},
 		{"a1", "DELETE", "/api/perm/users/a2", "", 403},
 		{"a1", "DELETE", "/api/perm/users/a1", "", 400},
 		{"a1", "DELETE", "/api/perm/users/u1", "", 200},
 		{"a1", "DELETE", "/api/perm/users/u1", "", 404},
-		{"u2", "POST", "/api/perm/users", `{"email":"z@x.com","username":"zzz","password":"password1"}`, 403},
+		{"u2", "POST", "/api/perm/users", `{"email":"z@example.com","username":"zzz","password":"password1"}`, 403},
 		{"r1", "DELETE", "/api/perm/users/a2", "", 200},
 		{"r1", "DELETE", "/api/perm/users/r1", "", 400},
 		{"r1", "DELETE", "/api/perm/users/r1/roles/root", "", 403},
-		{"r1", "POST", "/api/perm/users", `{"email":"boss@x.com","username":"boss","password":"password1","roles":["admin"]}`, 201},
+		{"r1", "POST", "/api/perm/users", `{"email":"boss@example.com","username":"boss","password":"password1","roles":["admin"]}`, 201},
 	} {
 		req := httptest.NewRequest(c.method, c.path, strings.NewReader(c.body))
 		req.Header.Set("X-User", c.user)

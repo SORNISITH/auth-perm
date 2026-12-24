@@ -10,6 +10,13 @@ import (
 
 const userContextKey = "perm.current_user"
 
+// Authorizer [Interface]: protects routes by permission.
+type Authorizer interface {
+	Require(obj, act string) gin.HandlerFunc
+}
+
+var _ Authorizer = (*Module)(nil)
+
 // CurrentUser [Public]: returns the user stored in the Gin context.
 func CurrentUser(c *gin.Context) (User, bool) {
 	value, ok := c.Get(userContextKey)

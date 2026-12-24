@@ -58,7 +58,7 @@ func TestAdminCannotReachRoot(t *testing.T) {
 	r := gin.New()
 	p := authperm.New(authperm.Config{
 		Router: r, Auth: headerAuth{}, UserAdmin: users, DB: store.DB, Dialect: authperm.SQLite,
-		Roles: authperm.StandardRoles(), Admins: []string{"root@x.com"}, AdminRole: authperm.RoleRoot,
+		Roles: authperm.StandardRoles(), Admins: []string{"root@example.com"}, AdminRole: authperm.RoleRoot,
 	})
 	if err := p.Init(); err != nil {
 		t.Fatal(err)
@@ -84,10 +84,10 @@ func TestAdminCannotReachRoot(t *testing.T) {
 		{"r1", "DELETE", "/api/perm/roles/missing", "", 400},
 		{"r1", "DELETE", "/api/perm/users/r1/roles/root", "", 403},
 		{"a1", "POST", "/api/perm/users/u1/roles", `{"role":"edittor"}`, 400},
-		{"a1", "POST", "/api/perm/users", `{"email":"n@x.com","username":"new","password":"password1","roles":["edittor"]}`, 400},
-		{"a1", "PATCH", "/api/perm/users/a1", `{"email":"Root@x.com","username":"me"}`, 403},
-		{"a1", "POST", "/api/perm/users", `{"email":"root@x.com","username":"root","password":"password1"}`, 403},
-		{"r1", "POST", "/api/perm/users", `{"email":"root@x.com","username":"root","password":"password1"}`, 201},
+		{"a1", "POST", "/api/perm/users", `{"email":"n@example.com","username":"new","password":"password1","roles":["edittor"]}`, 400},
+		{"a1", "PATCH", "/api/perm/users/a1", `{"email":"Root@example.com","username":"me"}`, 403},
+		{"a1", "POST", "/api/perm/users", `{"email":"root@example.com","username":"root","password":"password1"}`, 403},
+		{"r1", "POST", "/api/perm/users", `{"email":"root@example.com","username":"root","password":"password1"}`, 201},
 	} {
 		req := httptest.NewRequest(c.method, c.path, strings.NewReader(c.body))
 		req.Header.Set("X-User", c.user)
@@ -125,7 +125,7 @@ func TestRoleRoutesMatchRealAccess(t *testing.T) {
 		}
 	}
 
-	user, err := store.CreateUser(ctx, "solo@x.com", "solo", []byte("hash"))
+	user, err := store.CreateUser(ctx, "solo@example.com", "solo", []byte("hash"))
 	if err != nil {
 		t.Fatal(err)
 	}
