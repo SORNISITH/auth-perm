@@ -1,6 +1,4 @@
 [
-  {"method": "GET", "path": "/admin/roles", "label": "Users & roles manager UI", "description": "Full page (admin, root).", "expect_status": 200, "expect_body": "perm-manager"},
-  {"method": "GET", "path": "/api/perm/ui/perm-manager.js", "label": "Embeddable component", "description": "<perm-manager> web component.", "expect_status": 200, "expect_body": "customElements"},
   {"method": "GET", "path": "/api/perm/me", "label": "My permissions", "description": "Current user, roles, permissions.", "expect_status": 401, "expect_body": "\"authenticated\":false"},
   {"method": "GET", "path": "/api/perm/roles", "label": "List roles", "description": "Needs perm:manage (admin, root).", "expect_status": 401, "expect_body": "\"authenticated\":false"},
   {"method": "GET", "path": "/api/perm/users", "label": "List users and roles", "description": "Needs perm:manage (admin, root).", "expect_status": 401, "expect_body": "\"authenticated\":false"},

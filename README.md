@@ -55,6 +55,7 @@ func ownerOf(c *gin.Context) (string, error) { return db.PostAuthorID(c.Param("i
 | `RootRole` | `string` | `"root"` |
 | `LoginURL` | `string` | auth-api login page |
 | `RefreshURL` | `string` | auth-api refresh route (UI renews expired session) |
+| `UI` | `authperm.Frontend` | page from `auth-perm-ui` on `{Prefix}/ui` |
 | `DisableUI` | `bool` | `false` |
 | `UserAdmin` | `authapi.UserAdmin` | `Auth` if it implements it (auth-api does) |
 
@@ -87,7 +88,7 @@ mux.Handle("/posts/", authapi.Wrap(h, auth.RequireAuth(), perms.Require("posts",
 - `authperm.StandardRoles() []Role`
 - `(m *Module) Seed(ctx, roles ...Role) error`
 - `(m *Module) KeepAdmins() gin.HandlerFunc`
-- `(m *Module) UIHandler() gin.HandlerFunc`
+- `authperm.Frontend` interface: `Mount(router gin.IRouter, config FrontendConfig) error`
 - `(m *Module) IsRoot(userID string) bool`
 - `(m *Module) AddRole` / `DeleteRole` / `ListRoles`
 - `(m *Module) Grant(ctx, subject, obj, act)` / `Revoke`
@@ -146,40 +147,15 @@ Old `read` / `write` -> `view` / `create`+`edit` (auto).
 
 ## Manager UI
 
-- **Users**: search, role filter, add, edit, reset password, remove, role dropdown per row, bulk select (add role, remove role, remove users).
-- **Roles**: list, create, delete, permission table (object × action), members add/remove.
-
-Root only: root/admin roles, built-in roles, admin/root users, `manage` / `*` grants. `root` role is permanent. Nobody deletes self or the last root.
-
-Single page:
+Page from [`auth-perm-ui`](https://github.com/SORNISITH/auth-perm-ui), on `{Prefix}/ui`:
 
 ```go
-router.GET("/admin/roles", perms.UIHandler()) // also served at {Prefix}/ui
+authperm.Config{UI: authpermui.New(authpermui.Config{Prefix: "/admin/roles", Theme: "dark"})}
+authperm.Config{UI: myPage}      // implements authperm.Frontend
+authperm.Config{DisableUI: true} // no page
 ```
 
-Inside any page:
-
-```html
-<perm-manager api="/api/perm" login="/auth/login" refresh="/auth/api/refresh" tab="users"></perm-manager>
-<script type="module" src="/api/perm/ui/perm-manager.js"></script>
-```
-
-| Attribute | Default |
-| --- | --- |
-| `api` | script folder parent (`/api/perm`) |
-| `login` | `Config.LoginURL` on page, none in component |
-| `refresh` | `Config.RefreshURL` on page, none in component |
-| `tab` | `users` \| `roles` |
-| `theme` | `auto` \| `light` \| `dark` |
-
-Theme:
-
-```css
-perm-manager { --pm-primary: #0969da; --pm-accent: #0969da; --pm-radius: 4px; --pm-font: Inter, sans-serif; }
-/* --pm-bg --pm-subtle --pm-hover --pm-selected --pm-text --pm-muted --pm-border --pm-danger */
-```
-
-Off: `Config{DisableUI: true}`.
+Root only: root/admin roles, built-in roles, admin/root users, `manage` / `*` grants. `root` role is permanent. Nobody deletes self or the last root.
 
 | Who | Users | Roles |
 | --- | --- | --- |

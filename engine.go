@@ -48,7 +48,9 @@ type Config struct {
 	OwnerRole string
 	// RootRole: "root" (default) -> only root changes root/admin/built-in roles
 	RootRole string
-	// DisableUI: true -> no GET {Prefix}/ui
+	// UI: authpermui.New(authpermui.Config{Prefix: "/admin/roles", Theme: "dark"}) (default auth-perm-ui on {Prefix}/ui)
+	UI Frontend
+	// DisableUI: true -> no page
 	DisableUI bool
 	// LoginURL: "/auth/login" -> UI sign-in link
 	LoginURL string
@@ -224,7 +226,7 @@ func (m *Module) InitContext(ctx context.Context) error {
 	}
 
 	if c.Router != nil && !c.DisableRoutes {
-		m.RegisterRoutes(c.Router)
+		return m.mount(c.Router)
 	}
 	return nil
 }

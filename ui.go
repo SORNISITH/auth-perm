@@ -1,36 +1,36 @@
 package authperm
 
 import (
-	"embed"
-	"net/http"
-	"strings"
-
+	authpermui "github.com/SORNISITH/auth-perm-ui"
 	"github.com/gin-gonic/gin"
 )
 
-//go:embed web
-var webFS embed.FS
+// FrontendConfig [Public]: paths passed to a Frontend.
+type FrontendConfig = authpermui.Host
 
-// UIHandler [Public]: serves the role manager page.
-func (m *Module) UIHandler() gin.HandlerFunc {
-	return func(c *gin.Context) {
-		page, err := webFS.ReadFile("web/page.html")
-		if err != nil {
-			c.Status(http.StatusInternalServerError)
-			return
-		}
-		html := strings.NewReplacer("{{PREFIX}}", m.config.Prefix, "{{LOGIN}}", m.config.LoginURL, "{{REFRESH}}", m.config.RefreshURL).Replace(string(page))
-		c.Data(http.StatusOK, "text/html; charset=utf-8", []byte(html))
-	}
+// Frontend [Interface]: mounts the page to manage users and roles.
+type Frontend interface {
+	Mount(router gin.IRouter, config FrontendConfig) error
 }
 
-// serveUIFile [Route]: GET /api/perm/ui/:file
-func (m *Module) serveUIFile(c *gin.Context) {
-	switch name := c.Param("file"); name {
-	case "perm-manager.js", "perm-manager.css", "page.css":
-		c.Header("Cache-Control", "no-cache")
-		c.FileFromFS("web/"+name, http.FS(webFS))
-	default:
-		c.Status(http.StatusNotFound)
+// frontendConfig [Private]: returns the paths for the page.
+func (m *Module) frontendConfig() FrontendConfig {
+	return FrontendConfig{Prefix: m.config.Prefix + "/ui", API: m.config.Prefix, LoginURL: m.config.LoginURL, RefreshURL: m.config.RefreshURL}
+}
+
+// frontend [Private]: returns Config.UI or the page from auth-perm-ui.
+func (m *Module) frontend() Frontend {
+	if m.config.UI != nil {
+		return m.config.UI
 	}
+	return authpermui.New(authpermui.Config{})
+}
+
+// Deprecated: use Config.UI: authpermui.New(authpermui.Config{Prefix: "/admin/roles"}).
+func (m *Module) UIHandler() gin.HandlerFunc {
+	ui, ok := m.frontend().(*authpermui.Module)
+	if !ok {
+		ui = authpermui.New(authpermui.Config{})
+	}
+	return ui.Page(m.frontendConfig())
 }

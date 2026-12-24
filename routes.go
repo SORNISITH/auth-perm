@@ -34,17 +34,24 @@ type checkRequest struct {
 	Action  string `json:"action"`
 }
 
-// RegisterRoutes [Public]: mounts the API and UI under Config.Prefix.
+// RegisterRoutes [Public]: mounts the API and UI, panics when the UI has a wrong Config.
 func (m *Module) RegisterRoutes(router gin.IRouter) {
+	if err := m.mount(router); err != nil {
+		panic(err)
+	}
+}
+
+// mount [Private]: mounts the UI and the API under Config.Prefix.
+func (m *Module) mount(router gin.IRouter) error {
 	if router == nil {
-		return
+		return nil
+	}
+	if !m.config.DisableUI {
+		if err := m.frontend().Mount(router, m.frontendConfig()); err != nil {
+			return err
+		}
 	}
 	group := router.Group(m.config.Prefix)
-
-	if !m.config.DisableUI {
-		group.GET("/ui", m.UIHandler())
-		group.GET("/ui/:file", m.serveUIFile)
-	}
 	group.GET("/me", m.handleMe)
 	group.POST("/check", m.handleCheck)
 
@@ -65,6 +72,7 @@ func (m *Module) RegisterRoutes(router gin.IRouter) {
 		group.PUT("/users/:id/password", m.Require("perm", ActManage), m.handleSetPassword)
 		group.DELETE("/users/:id", m.Require("perm", ActManage), m.handleDeleteUser)
 	}
+	return nil
 }
 
 // handleMe [Route]: GET /api/perm/me
