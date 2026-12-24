@@ -216,7 +216,10 @@ func (m *Module) lastRoot(userID string) bool {
 // userError [Private]: writes the HTTP error for a user operation.
 func userError(c *gin.Context, err error) {
 	status := http.StatusInternalServerError
+	var refused authapi.DeleteRefused
 	switch {
+	case errors.As(err, &refused):
+		status, err = http.StatusConflict, refused
 	case errors.Is(err, authapi.ErrInvalidUser):
 		status = http.StatusBadRequest
 	case errors.Is(err, authapi.ErrEmailExists):
@@ -229,7 +232,7 @@ func userError(c *gin.Context, err error) {
 	c.JSON(status, gin.H{"error": err.Error()})
 }
 
-// onDelete [Private]: keeps the last root and removes the roles when a user deletes the account.
+// onDelete [Private]: keeps the last root and removes the roles when an account is deleted.
 func (m *Module) onDelete(next func(context.Context, authapi.User) error) func(context.Context, authapi.User) error {
 	return func(ctx context.Context, user authapi.User) error {
 		if m.lastRoot(user.ID) {
