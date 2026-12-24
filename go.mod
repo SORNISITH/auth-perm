@@ -4,7 +4,7 @@ go 1.27.5
 
 require (
 	github.com/SORNISITH/auth-api v0.2.0
-	github.com/SORNISITH/auth-perm-ui v0.1.0
+	github.com/SORNISITH/auth-perm-ui v0.2.0
 	github.com/casbin/casbin/v2 v2.135.0
 	github.com/gin-gonic/gin v1.12.0
 	modernc.org/sqlite v1.64.0
