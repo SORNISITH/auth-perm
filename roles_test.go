@@ -153,6 +153,14 @@ func TestCreateRoleHTTPInherits(t *testing.T) {
 	if w.Code != 201 {
 		t.Fatalf("create role = %d %s", w.Code, w.Body)
 	}
+	req = httptest.NewRequest("POST", "/api/perm/roles", strings.NewReader(`{"name":"shop/editor"}`))
+	req.Header.Set("X-User", "boss")
+	req.Header.Set("Content-Type", "application/json")
+	slash := httptest.NewRecorder()
+	r.ServeHTTP(slash, req)
+	if slash.Code != 400 {
+		t.Fatalf("role with / = %d, want 400", slash.Code)
+	}
 	_ = p.AssignRole(context.Background(), "ann", "editor")
 	if !p.Can("ann", "posts", "edit") || !p.Can("ann", "anything", "create") {
 		t.Fatal("editor did not get own + inherited permissions")

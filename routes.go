@@ -3,6 +3,7 @@ package authperm
 import (
 	"errors"
 	"net/http"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 )
@@ -157,6 +158,11 @@ func (m *Module) handleCreateRole(c *gin.Context) {
 	var req createRoleRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid JSON body"})
+		return
+	}
+	// The name is a part of the URL in other routes.
+	if strings.Contains(req.Name, "/") {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "role name cannot contain /"})
 		return
 	}
 	if actor := m.actorID(c); !m.IsRoot(actor) {
