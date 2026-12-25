@@ -51,7 +51,7 @@ func ownerOf(c *gin.Context) (string, error) { return db.PostAuthorID(c.Param("i
 | `RulesTable` / `RolesTable` / `UsersTable` | `string` | `perm_rules` / `perm_roles` / `auth_users` |
 | `Users` | `UserDirectory` | SQL `auth_users` |
 | `VerifyUsers` | `bool` | `AssignRole` checks user exists |
-| `ModelText` | `string` | `DefaultModelText` |
+| `ModelText` | `string` | role based model |
 | `OnUnauthorized` / `OnForbidden` | `gin.HandlerFunc` | JSON 401 / 403 |
 | `SkipAutoMigrate` | `bool` | `false` |
 | `RootRole` | `string` | `"root"` |

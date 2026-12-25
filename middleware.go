@@ -34,12 +34,12 @@ func (m *Module) Require(obj, act string) gin.HandlerFunc {
 
 // RequireAccess [Public]: allows users with the permission that matches the HTTP method.
 func (m *Module) RequireAccess(obj string) gin.HandlerFunc {
-	return func(c *gin.Context) { m.check(c, obj, ActionForMethod(c.Request.Method), nil) }
+	return func(c *gin.Context) { m.check(c, obj, actionForMethod(c.Request.Method), nil) }
 }
 
 // RequireOwner [Public]: allows users with the permission or the owner of the item.
 func (m *Module) RequireOwner(obj string, ownerOf func(*gin.Context) (string, error)) gin.HandlerFunc {
-	return func(c *gin.Context) { m.check(c, obj, ActionForMethod(c.Request.Method), ownerOf) }
+	return func(c *gin.Context) { m.check(c, obj, actionForMethod(c.Request.Method), ownerOf) }
 }
 
 // RequireRoute [Public]: allows users with permission on the route path.
@@ -49,7 +49,7 @@ func (m *Module) RequireRoute() gin.HandlerFunc {
 		if obj == "" {
 			obj = c.Request.URL.Path
 		}
-		m.check(c, obj, ActionForMethod(c.Request.Method), nil)
+		m.check(c, obj, actionForMethod(c.Request.Method), nil)
 	}
 }
 
@@ -142,8 +142,8 @@ func (m *Module) RequireRole(roles ...string) gin.HandlerFunc {
 	}
 }
 
-// ActionForMethod [Public]: returns the action for an HTTP method.
-func ActionForMethod(method string) string {
+// actionForMethod [Private]: returns the action for an HTTP method.
+func actionForMethod(method string) string {
 	switch strings.ToUpper(strings.TrimSpace(method)) {
 	case http.MethodGet, http.MethodHead, http.MethodOptions:
 		return ActView

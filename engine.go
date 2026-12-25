@@ -30,7 +30,7 @@ type Config struct {
 	SkipAutoMigrate bool
 	Prefix          string // "/api/perm"
 	DisableRoutes   bool
-	ModelText       string          // DefaultModelText
+	ModelText       string          // defaultModelText
 	OnUnauthorized  gin.HandlerFunc // JSON 401
 	OnForbidden     gin.HandlerFunc // JSON 403
 
@@ -63,13 +63,10 @@ type Config struct {
 // Module [Public]: permission module.
 type Module struct {
 	config   Config
-	store    *SQLStore
+	store    *sqlStore
 	users    UserDirectory
 	enforcer *casbin.SyncedEnforcer
 }
-
-// Deprecated: use Module.
-type Engine = Module
 
 // New [Public]: creates the module.
 func New(config Config) *Module {
@@ -84,7 +81,7 @@ func (m *Module) Init() error {
 // InitContext [Public]: runs Init with a context.
 func (m *Module) InitContext(ctx context.Context) error {
 	c := &m.config
-	dialect, err := ParseDialect(string(c.Dialect))
+	dialect, err := parseDialect(string(c.Dialect))
 	if err != nil {
 		return err
 	}
@@ -145,7 +142,7 @@ func (m *Module) InitContext(ctx context.Context) error {
 
 	modelText := strings.TrimSpace(c.ModelText)
 	if modelText == "" {
-		modelText = DefaultModelText
+		modelText = defaultModelText
 	}
 	casbinModel, err := model.NewModelFromString(modelText)
 	if err != nil {
@@ -161,7 +158,7 @@ func (m *Module) InitContext(ctx context.Context) error {
 
 	users := c.Users
 	if users == nil {
-		dir, err := NewSQLUserDirectory(db, dialect, c.UsersTable)
+		dir, err := newSQLUserDirectory(db, dialect, c.UsersTable)
 		if err != nil {
 			_ = store.Close()
 			return err
@@ -549,12 +546,6 @@ func (m *Module) Can(subject, obj, act string) bool {
 	allowed, err := m.Enforce(subject, obj, act)
 	return err == nil && allowed
 }
-
-// Deprecated: use Can(sub, obj, ActView).
-func (m *Module) CanRead(subject, obj string) bool { return m.Can(subject, obj, ActView) }
-
-// Deprecated: use Can(sub, obj, ActEdit).
-func (m *Module) CanWrite(subject, obj string) bool { return m.Can(subject, obj, ActEdit) }
 
 // CanOwn [Public]: checks a permission, including as the owner of the item.
 func (m *Module) CanOwn(userID, ownerID, obj, act string) bool {

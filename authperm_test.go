@@ -66,10 +66,10 @@ func TestPersistenceAcrossRestartAndRBAC(t *testing.T) {
 	}
 	defer func() { _ = p2.Close() }()
 
-	if !p2.CanRead("user-1", "articles") {
+	if !p2.Can("user-1", "articles", authperm.ActView) {
 		t.Fatal("expected user-1 to inherit articles read permission after reload")
 	}
-	if !p2.CanWrite("user-1", "articles") {
+	if !p2.Can("user-1", "articles", authperm.ActEdit) {
 		t.Fatal("expected user-1 to have articles write permission after reload")
 	}
 	if p2.Can("user-1", "articles", "delete") {
@@ -87,14 +87,14 @@ func TestPersistenceAcrossRestartAndRBAC(t *testing.T) {
 	if err := p2.Revoke(ctx, "editor", "articles", "write"); err != nil {
 		t.Fatalf("Revoke: %v", err)
 	}
-	if p2.CanWrite("user-1", "articles") {
+	if p2.Can("user-1", "articles", authperm.ActEdit) {
 		t.Fatal("expected write permission to be revoked")
 	}
 
 	if err := p2.UnassignRole(ctx, "user-1", "editor"); err != nil {
 		t.Fatalf("UnassignRole: %v", err)
 	}
-	if p2.CanRead("user-1", "articles") {
+	if p2.Can("user-1", "articles", authperm.ActView) {
 		t.Fatal("expected read permission to be gone after UnassignRole")
 	}
 }
@@ -136,7 +136,6 @@ func TestAuthAPIIntegrationAndProtectedRoutes(t *testing.T) {
 		Auth:        authMod,
 		DB:          store.DB,
 		Dialect:     authperm.Dialect(store.Dialect),
-		Users:       authperm.NewAuthStoreDirectory(store),
 		VerifyUsers: true,
 	})
 	if err := permMod.InitContext(ctx); err != nil {

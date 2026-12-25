@@ -23,8 +23,8 @@ const (
 	PostgreSQL Dialect = "postgres"
 )
 
-// DefaultModelText [Public]: default Casbin model.
-const DefaultModelText = `
+// defaultModelText [Private]: default Casbin model.
+const defaultModelText = `
 [request_definition]
 r = sub, obj, act
 
@@ -76,8 +76,8 @@ type UserSummary struct {
 	Permissions []Permission `json:"permissions,omitempty"`
 }
 
-// ParseDialect [Public]: checks a dialect name, empty means SQLite.
-func ParseDialect(raw string) (Dialect, error) {
+// parseDialect [Private]: checks a dialect name, empty means SQLite.
+func parseDialect(raw string) (Dialect, error) {
 	switch strings.ToLower(strings.TrimSpace(raw)) {
 	case "", "sqlite", "sqlite3":
 		return SQLite, nil

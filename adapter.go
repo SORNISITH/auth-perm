@@ -16,15 +16,15 @@ import (
 
 var validTableName = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_]*$`)
 
-// RoleRecord [Public]: one saved role.
-type RoleRecord struct {
+// roleRecord [Private]: one saved role.
+type roleRecord struct {
 	Name        string
 	Description string
 	CreatedAt   int64
 }
 
-// SQLStore [Public]: saves Casbin rules and roles in SQL.
-type SQLStore struct {
+// sqlStore [Private]: saves Casbin rules and roles in SQL.
+type sqlStore struct {
 	DB         *sql.DB
 	Dialect    Dialect
 	RulesTable string
@@ -33,8 +33,8 @@ type SQLStore struct {
 }
 
 var (
-	_ persist.Adapter      = (*SQLStore)(nil)
-	_ persist.BatchAdapter = (*SQLStore)(nil)
+	_ persist.Adapter      = (*sqlStore)(nil)
+	_ persist.BatchAdapter = (*sqlStore)(nil)
 )
 
 // ruleRow [Private]: one row of the rules table.
@@ -49,11 +49,11 @@ type ruleRow struct {
 }
 
 // newSQLStore [Private]: creates the store.
-func newSQLStore(db *sql.DB, dialect Dialect, rulesTable, rolesTable string, ownsDB bool) (*SQLStore, error) {
+func newSQLStore(db *sql.DB, dialect Dialect, rulesTable, rolesTable string, ownsDB bool) (*sqlStore, error) {
 	if db == nil {
 		return nil, errors.New("perm: DB is required")
 	}
-	parsedDialect, err := ParseDialect(string(dialect))
+	parsedDialect, err := parseDialect(string(dialect))
 	if err != nil {
 		return nil, err
 	}
@@ -69,7 +69,7 @@ func newSQLStore(db *sql.DB, dialect Dialect, rulesTable, rolesTable string, own
 	if !validTableName.MatchString(rolesTable) {
 		return nil, errors.New("perm: RolesTable must contain only letters, numbers, and underscores")
 	}
-	return &SQLStore{
+	return &sqlStore{
 		DB:         db,
 		Dialect:    parsedDialect,
 		RulesTable: rulesTable,
@@ -79,7 +79,7 @@ func newSQLStore(db *sql.DB, dialect Dialect, rulesTable, rolesTable string, own
 }
 
 // AutoMigrate [Public]: creates the Casbin rules and roles tables if they do not exist.
-func (s *SQLStore) AutoMigrate(ctx context.Context) error {
+func (s *sqlStore) AutoMigrate(ctx context.Context) error {
 	var idCol string
 	switch s.Dialect {
 	case PostgreSQL:
@@ -116,7 +116,7 @@ func (s *SQLStore) AutoMigrate(ctx context.Context) error {
 }
 
 // Close [Public]: closes the database opened by auth-perm.
-func (s *SQLStore) Close() error {
+func (s *sqlStore) Close() error {
 	if s.DB == nil || !s.ownsDB {
 		return nil
 	}
@@ -124,7 +124,7 @@ func (s *SQLStore) Close() error {
 }
 
 // LoadPolicy [Public]: loads all policy rules from SQL into the Casbin model.
-func (s *SQLStore) LoadPolicy(m model.Model) error {
+func (s *sqlStore) LoadPolicy(m model.Model) error {
 	query := fmt.Sprintf("SELECT ptype, v0, v1, v2, v3, v4, v5 FROM %s ORDER BY id ASC", s.RulesTable)
 	rows, err := s.DB.Query(query)
 	if err != nil {
@@ -148,7 +148,7 @@ func (s *SQLStore) LoadPolicy(m model.Model) error {
 }
 
 // SavePolicy [Public]: replaces all persisted rules with the current Casbin model rules.
-func (s *SQLStore) SavePolicy(m model.Model) error {
+func (s *sqlStore) SavePolicy(m model.Model) error {
 	tx, err := s.DB.Begin()
 	if err != nil {
 		return err
@@ -179,13 +179,13 @@ func (s *SQLStore) SavePolicy(m model.Model) error {
 }
 
 // AddPolicy [Public]: inserts one policy rule into SQL.
-func (s *SQLStore) AddPolicy(_ string, ptype string, rule []string) error {
+func (s *sqlStore) AddPolicy(_ string, ptype string, rule []string) error {
 	row := toRuleRow(ptype, rule)
 	return s.insertRow(s.DB, row)
 }
 
 // AddPolicies [Public]: inserts multiple policy rules in one transaction.
-func (s *SQLStore) AddPolicies(_ string, ptype string, rules [][]string) error {
+func (s *sqlStore) AddPolicies(_ string, ptype string, rules [][]string) error {
 	tx, err := s.DB.Begin()
 	if err != nil {
 		return err
@@ -200,13 +200,13 @@ func (s *SQLStore) AddPolicies(_ string, ptype string, rules [][]string) error {
 }
 
 // RemovePolicy [Public]: deletes one matching policy rule from SQL.
-func (s *SQLStore) RemovePolicy(_ string, ptype string, rule []string) error {
+func (s *sqlStore) RemovePolicy(_ string, ptype string, rule []string) error {
 	row := toRuleRow(ptype, rule)
 	return s.deleteRow(s.DB, row)
 }
 
 // RemovePolicies [Public]: deletes multiple matching policy rules in one transaction.
-func (s *SQLStore) RemovePolicies(_ string, ptype string, rules [][]string) error {
+func (s *sqlStore) RemovePolicies(_ string, ptype string, rules [][]string) error {
 	tx, err := s.DB.Begin()
 	if err != nil {
 		return err
@@ -221,7 +221,7 @@ func (s *SQLStore) RemovePolicies(_ string, ptype string, rules [][]string) erro
 }
 
 // RemoveFilteredPolicy [Public]: deletes rules matching the given field filter.
-func (s *SQLStore) RemoveFilteredPolicy(_ string, ptype string, fieldIndex int, fieldValues ...string) error {
+func (s *sqlStore) RemoveFilteredPolicy(_ string, ptype string, fieldIndex int, fieldValues ...string) error {
 	cols := []string{"v0", "v1", "v2", "v3", "v4", "v5"}
 	clauses := []string{fmt.Sprintf("ptype = %s", s.bind(1))}
 	args := []any{ptype}
@@ -241,7 +241,7 @@ func (s *SQLStore) RemoveFilteredPolicy(_ string, ptype string, fieldIndex int, 
 }
 
 // UpsertRole [Public]: inserts or updates a role record in perm_roles.
-func (s *SQLStore) UpsertRole(ctx context.Context, name, description string) error {
+func (s *sqlStore) UpsertRole(ctx context.Context, name, description string) error {
 	now := time.Now().Unix()
 	updateQuery := fmt.Sprintf("UPDATE %s SET description = %s WHERE name = %s", s.RolesTable, s.bind(1), s.bind(2))
 	res, err := s.DB.ExecContext(ctx, updateQuery, description, name)
@@ -264,14 +264,14 @@ func (s *SQLStore) UpsertRole(ctx context.Context, name, description string) err
 }
 
 // DeleteRoleRecord [Public]: removes a role record from perm_roles.
-func (s *SQLStore) DeleteRoleRecord(ctx context.Context, name string) error {
+func (s *sqlStore) DeleteRoleRecord(ctx context.Context, name string) error {
 	query := fmt.Sprintf("DELETE FROM %s WHERE name = %s", s.RolesTable, s.bind(1))
 	_, err := s.DB.ExecContext(ctx, query, name)
 	return err
 }
 
 // ListRoleRecords [Public]: lists all stored role records ordered by name.
-func (s *SQLStore) ListRoleRecords(ctx context.Context) ([]RoleRecord, error) {
+func (s *sqlStore) ListRoleRecords(ctx context.Context) ([]roleRecord, error) {
 	query := fmt.Sprintf("SELECT name, description, created_at FROM %s ORDER BY name ASC", s.RolesTable)
 	rows, err := s.DB.QueryContext(ctx, query)
 	if err != nil {
@@ -279,9 +279,9 @@ func (s *SQLStore) ListRoleRecords(ctx context.Context) ([]RoleRecord, error) {
 	}
 	defer rows.Close()
 
-	var roles []RoleRecord
+	var roles []roleRecord
 	for rows.Next() {
-		var r RoleRecord
+		var r roleRecord
 		if err := rows.Scan(&r.Name, &r.Description, &r.CreatedAt); err != nil {
 			return nil, err
 		}
@@ -296,7 +296,7 @@ type sqlExecer interface {
 }
 
 // insertRow [Private]: inserts one rule.
-func (s *SQLStore) insertRow(ex sqlExecer, row ruleRow) error {
+func (s *sqlStore) insertRow(ex sqlExecer, row ruleRow) error {
 	query := fmt.Sprintf("INSERT INTO %s (ptype, v0, v1, v2, v3, v4, v5) VALUES (%s, %s, %s, %s, %s, %s, %s)",
 		s.RulesTable, s.bind(1), s.bind(2), s.bind(3), s.bind(4), s.bind(5), s.bind(6), s.bind(7))
 	_, err := ex.Exec(query, row.PType, row.V0, row.V1, row.V2, row.V3, row.V4, row.V5)
@@ -304,7 +304,7 @@ func (s *SQLStore) insertRow(ex sqlExecer, row ruleRow) error {
 }
 
 // deleteRow [Private]: deletes one rule.
-func (s *SQLStore) deleteRow(ex sqlExecer, row ruleRow) error {
+func (s *sqlStore) deleteRow(ex sqlExecer, row ruleRow) error {
 	query := fmt.Sprintf("DELETE FROM %s WHERE ptype = %s AND v0 = %s AND v1 = %s AND v2 = %s AND v3 = %s AND v4 = %s AND v5 = %s",
 		s.RulesTable, s.bind(1), s.bind(2), s.bind(3), s.bind(4), s.bind(5), s.bind(6), s.bind(7))
 	_, err := ex.Exec(query, row.PType, row.V0, row.V1, row.V2, row.V3, row.V4, row.V5)
@@ -312,7 +312,7 @@ func (s *SQLStore) deleteRow(ex sqlExecer, row ruleRow) error {
 }
 
 // bind [Private]: returns the SQL placeholder for parameter n.
-func (s *SQLStore) bind(n int) string {
+func (s *sqlStore) bind(n int) string {
 	return bindParam(s.Dialect, n)
 }
 

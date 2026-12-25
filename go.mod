@@ -3,7 +3,7 @@ module github.com/SORNISITH/auth-perm
 go 1.27.5
 
 require (
-	github.com/SORNISITH/auth-api v0.3.1
+	github.com/SORNISITH/auth-api v0.4.1
 	github.com/SORNISITH/auth-perm-ui v0.3.1
 	github.com/casbin/casbin/v2 v2.135.0
 	github.com/gin-gonic/gin v1.12.0
@@ -12,7 +12,7 @@ require (
 
 require (
 	cloud.google.com/go/compute/metadata v0.10.0 // indirect
-	github.com/SORNISITH/auth-ui v0.3.1 // indirect
+	github.com/SORNISITH/auth-ui v0.4.1 // indirect
 	github.com/a-h/templ v0.3.1100 // indirect
 	github.com/bmatcuk/doublestar/v4 v4.6.1 // indirect
 	github.com/bytedance/gopkg v0.1.3 // indirect

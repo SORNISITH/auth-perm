@@ -28,15 +28,6 @@ func (m *Module) frontend() Frontend {
 	return authpermui.New(authpermui.Config{})
 }
 
-// Deprecated: use Config.UI: authpermui.New(authpermui.Config{Prefix: "/admin/roles"}).
-func (m *Module) UIHandler() gin.HandlerFunc {
-	ui, ok := m.frontend().(*authpermui.Module)
-	if !ok {
-		ui = authpermui.New(authpermui.Config{})
-	}
-	return ui.Page(m.frontendConfig(m.config.Router))
-}
-
 // basePath [Private]: returns the address of a router group, "" for the main router.
 func basePath(router gin.IRouter) string {
 	if group, ok := router.(interface{ BasePath() string }); ok {

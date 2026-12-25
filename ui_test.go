@@ -23,8 +23,8 @@ func TestUI(t *testing.T) {
 		config Config
 		pages  map[string]string
 	}{
-		"default":  {Config{}, map[string]string{"/api/perm/ui": `src="/api/perm/ui/perm-manager.js"`, "/api/perm/ui/perm-manager.js": "customElements", "/old": `api="/api/perm"`}},
-		"moved":    {Config{UI: authpermui.New(authpermui.Config{Prefix: "/admin/roles"})}, map[string]string{"/admin/roles": `api="/api/perm"`, "/api/perm/ui": "", "/old": `src="/admin/roles/`}},
+		"default":  {Config{}, map[string]string{"/api/perm/ui": `src="/api/perm/ui/perm-manager.js"`, "/api/perm/ui/perm-manager.js": "customElements"}},
+		"moved":    {Config{UI: authpermui.New(authpermui.Config{Prefix: "/admin/roles"})}, map[string]string{"/admin/roles": `api="/api/perm"`, "/api/perm/ui": ""}},
 		"own page": {Config{UI: fakeUI{}}, map[string]string{"/mine": "my page /api/perm", "/api/perm/ui": ""}},
 		"off":      {Config{DisableUI: true}, map[string]string{"/api/perm/ui": ""}},
 	} {
@@ -34,7 +34,6 @@ func TestUI(t *testing.T) {
 		if err := perms.Init(); err != nil {
 			t.Fatal(name, err)
 		}
-		router.GET("/old", perms.UIHandler())
 		for path, want := range c.pages {
 			w := httptest.NewRecorder()
 			router.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
