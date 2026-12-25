@@ -183,7 +183,7 @@ func (m *Module) handleCreateRole(c *gin.Context) {
 			}
 		}
 	}
-	if err := m.Seed(c.Request.Context(), Role{Name: req.Name, Description: req.Description, Permissions: req.Permissions, Inherits: req.Inherits}); err != nil {
+	if err := m.Seed(c.Request.Context(), Role(req)); err != nil {
 		status := http.StatusInternalServerError
 		if errors.Is(err, ErrRoleRequired) || errors.Is(err, ErrInvalidInput) {
 			status = http.StatusBadRequest
