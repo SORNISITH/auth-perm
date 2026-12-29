@@ -1,5 +1,11 @@
 cloud.google.com/go/compute/metadata v0.10.0 h1:pyKMUQSwchgkIBBJGdILqQbs/BNJXqwSA7Ej6LAvvtY=
 cloud.google.com/go/compute/metadata v0.10.0/go.mod h1:rGFHRrIif570kSibjFTMbt6/4/tzgJWFGI/HVol4GIk=
+github.com/SORNISITH/auth-api v0.7.0 h1:OyD7HaOW/eRYq71vbi3gljsUDxZkVodEuKysQz71n0k=
+github.com/SORNISITH/auth-api v0.7.0/go.mod h1:mFwwoA8dgmBUj4l/swL0Ea5yc+ZV6jhP6wT5Qj0uFHI=
+github.com/SORNISITH/auth-perm-ui v0.3.1 h1:Pyu+xQeljYYqLdjenCGINRXe+gW3UeBDzEJBO31UBd8=
+github.com/SORNISITH/auth-perm-ui v0.3.1/go.mod h1:HbwekynwHPk1yzTZM0w3nYuZgzRvZqn0gQzgC+oBGe8=
+github.com/SORNISITH/auth-ui v0.5.0 h1:NJTTYizKVxudggjUo3hgmZ60XdOcAuk5UJR/g2TLvYc=
+github.com/SORNISITH/auth-ui v0.5.0/go.mod h1:2SBOiH9jcDHjsbBcMf31GcqjKRUa9pv1cDMQveV0r9U=
 github.com/a-h/templ v0.3.1100 h1:lQhjVs1IL+M6QWUvojaFBd21+kzwATppSyWkWB9oHoM=
 github.com/a-h/templ v0.3.1100/go.mod h1:j1WAOR7749mlo1AxFLQ7qbDFW5VwyoqszRTlKqEHN9M=
 github.com/bmatcuk/doublestar/v4 v4.6.1 h1:FH9SifrbvJhnlQpztAx++wlkk70QBf0iBWDwNy7PA4I=
