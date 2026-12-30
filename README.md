@@ -1,5 +1,7 @@
 # auth-perm: Roles and permissions for Go
 
+**[Example](https://sornisith.github.io/example/auth-perm)**
+
 Decides who may view, create, edit or delete what in a Gin app. It has ready roles (root, admin, user, guest), lets users manage their own items, and includes a web page to manage users and roles. Works with `auth-api`.
 
 ## Configuration
